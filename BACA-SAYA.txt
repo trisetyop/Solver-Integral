@@ -1,0 +1,26 @@
+SOLVER INTEGRAL LANGKAH DEMI LANGKAH (VB.NET, vbc bawaan Windows)
+
+File       : Engine.vb  Report.vb  MathRender.vb  Solver.vb  UI.vb  build.bat
+Kompilasi  : klik dua kali build.bat  ->  menghasilkan SolverIntegral.exe
+Manual     : %windir%\Microsoft.NET\Framework64\v4.0.30319\vbc.exe /target:winexe
+             /out:SolverIntegral.exe /r:System.Windows.Forms.dll,System.Drawing.dll
+             Engine.vb Report.vb MathRender.vb Solver.vb UI.vb
+
+Tampilan   : rumus digambar sendiri dengan GDI+ (pecahan bertingkat, pangkat, akar,
+             tanda integral besar, dsb.) - tanpa internet dan tanpa pustaka tambahan.
+             Font memakai Cambria (cadangan: Times New Roman) dan Segoe UI.
+Tombol     : Salin LaTeX (rumus hasil siap tempel ke Word/Overleaf), Salin teks,
+             Simpan PNG (seluruh langkah), A- / A+ (zoom). Ctrl + roda mouse = zoom.
+
+Penulisan  : + - * / ^ ( )  ; fungsi sin cos tan cot sec csc ln log exp sqrt abs
+             asin acos atan sinh cosh tanh ; konstanta e dan pi ; variabel x.
+             Perkalian implisit boleh: 2x sin x = 2*x*sin(x). Desimal pakai titik.
+Integral tentu: isi batas bawah dan batas atas (boleh pi, e, 1/2, dst).
+
+Metode     : linearitas, faktor konstanta, rumus dasar, substitusi (termasuk linear),
+             parsial (LIATE, termasuk kasus siklik e^x sin x), pangkat sin/cos, tan^n,
+             pecahan parsial (akar rasional + satu faktor kuadrat), 1/sqrt(c-ax^2).
+Keamanan   : setiap hasil diuji dengan turunan numerik; integral tentu dicek dengan
+             aturan Simpson. Peringatan merah muncul bila ada ketidakcocokan.
+Batasan    : belum ada substitusi trigonometri (sqrt(1-x^2)), penyebut kuadrat berpangkat,
+             dan fungsi non-elementer (mis. sin(x^2)) -> program menyatakan GAGAL.
