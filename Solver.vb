@@ -50,6 +50,7 @@ Public NotInheritable Class Solver
     Private ReadOnly frames As New List(Of CycFrame)
     Private ReadOnly subNames As New List(Of String)
     Public ReadOnly Bag As TokenBag
+    Public AssumePositive As Boolean = False
 
     Public Sub New(ByVal usedSyms As HashSet(Of String), ByVal v As String, ByVal tokenBag As TokenBag)
         Bag = tokenBag
@@ -132,6 +133,11 @@ Public NotInheritable Class Solver
         If r IsNot Nothing Then Return r
 
         mark = Steps.Count
+        r = RuleSpecial(f, v)
+        If r IsNot Nothing Then Return r
+        Rollback(mark)
+
+        mark = Steps.Count
         r = RuleSqrtQuad(f, v)
         If r IsNot Nothing Then Return r
         Rollback(mark)
@@ -147,6 +153,11 @@ Public NotInheritable Class Solver
         Rollback(mark)
 
         mark = Steps.Count
+        r = RuleTrigNeg(f, v)
+        If r IsNot Nothing Then Return r
+        Rollback(mark)
+
+        mark = Steps.Count
         r = RuleSubst(f, v)
         If r IsNot Nothing Then Return r
         Rollback(mark)
@@ -157,7 +168,17 @@ Public NotInheritable Class Solver
         Rollback(mark)
 
         mark = Steps.Count
+        r = RuleTrigSub(f, v)
+        If r IsNot Nothing Then Return r
+        Rollback(mark)
+
+        mark = Steps.Count
         r = RuleParts(f, v)
+        If r IsNot Nothing Then Return r
+        Rollback(mark)
+
+        mark = Steps.Count
+        r = RuleTrigRewrite(f, v)
         If r IsNot Nothing Then Return r
         Rollback(mark)
 
@@ -275,6 +296,12 @@ Public NotInheritable Class Solver
         If k = Pw(sinx, Nm(-2)).Key Then Return Ng(cotx)
         If k = Ml(secx, tanx).Key Then Return secx
         If k = Ml(cscx, cotx).Key Then Return Ng(cscx)
+        Dim icos As Node = Pw(cosx, Nm(-1))
+        Dim isin As Node = Pw(sinx, Nm(-1))
+        If k = icos.Key Then Return Fx("ln", Fx("abs", Ad(icos, Ml(sinx, icos))))
+        If k = isin.Key Then Return Ng(Fx("ln", Fx("abs", Ad(isin, Ml(cosx, isin)))))
+        If k = Ml(sinx, icos).Key Then Return Ng(Fx("ln", Fx("abs", cosx)))
+        If k = Ml(cosx, isin).Key Then Return Fx("ln", Fx("abs", sinx))
         If k = Fx("sinh", x).Key Then Return Fx("cosh", x)
         If k = Fx("cosh", x).Key Then Return Fx("sinh", x)
         If k = Fx("tanh", x).Key Then Return Fx("ln", Fx("cosh", x))
@@ -381,6 +408,529 @@ Public NotInheritable Class Solver
         End If
     End Function
 
+    ' ------------------------------------------------------------ sin/cos berpangkat negatif
+    Private Function RuleTrigNeg(ByVal f As Node, ByVal v As String) As Node
+        If subCount >= subNames.Count Then Return Nothing
+        Dim fac As New List(Of Node)
+        If f.Kind = NK.Mul Then fac.AddRange(f.Args) Else fac.Add(f)
+        Dim w As Node = Nothing
+        Dim m As Integer = 0
+        Dim n As Integer = 0
+        For Each t As Node In fac
+            Dim nm0 As String
+            Dim p As Integer = 1
+            Dim arg As Node
+            If t.Kind = NK.Fn Then
+                nm0 = t.Name
+                arg = t.Args(0)
+            ElseIf t.Kind = NK.Pow AndAlso t.Args(0).Kind = NK.Fn AndAlso IsIntNum(t.Args(1)) AndAlso Math.Abs(t.Args(1).Val.N) <= 12 Then
+                nm0 = t.Args(0).Name
+                arg = t.Args(0).Args(0)
+                p = CInt(t.Args(1).Val.N)
+            Else
+                Return Nothing
+            End If
+            If nm0 <> "sin" AndAlso nm0 <> "cos" Then Return Nothing
+            If w Is Nothing Then
+                w = arg
+            ElseIf w.Key <> arg.Key Then
+                Return Nothing
+            End If
+            If nm0 = "sin" Then m += p Else n += p
+        Next
+        If w Is Nothing OrElse (m >= 0 AndAlso n >= 0) Then Return Nothing
+        Dim la As Node = Nothing
+        Dim lb As Node = Nothing
+        If Not IsLinear(w, v, la, lb) Then Return Nothing
+
+        ' rumus reduksi untuk sec^k dan csc^k (k >= 3)
+        If (m = 0 AndAlso n <= -3) OrElse (n = 0 AndAlso m <= -3) Then
+            Dim isSec As Boolean = (m = 0)
+            Dim k As Integer
+            If isSec Then k = -n Else k = -m
+            Dim sinw0 As Node = Fx("sin", w)
+            Dim cosw0 As Node = Fx("cos", w)
+            Dim tt As Node = Sy("t")
+            Dim kk As Node = Sy("k")
+            Dim fnName As String
+            If isSec Then fnName = "sec" Else fnName = "csc"
+            Dim pk As Node = Pw(Fx(fnName, tt), kk)
+            Dim pk2 As Node = Pw(Fx(fnName, tt), Ad(kk, Nm(-2)))
+            Dim redTerm As Node
+            If isSec Then redTerm = Ml(pk2, Fx("tan", tt), Dv(Nm(1), Ad(kk, Nm(-1)))) Else redTerm = Ml(Nm(-1), pk2, Fx("cot", tt), Dv(Nm(1), Ad(kk, Nm(-1))))
+            Dim redCoef As Node = Dv(Ad(kk, Nm(-2)), Ad(kk, Nm(-1)))
+            Say("Gunakan rumus reduksi: " & IntS(pk, "t") & " = " & Mt(redTerm) & " + " & Mt(redCoef) & " " & IntS(pk2, "t"))
+            Dim f2 As Node
+            Dim term1 As Node
+            Dim invK As Node = Dv(Nm(1), Ml(la, Nm(k - 1)))
+            If isSec Then
+                f2 = Pw(cosw0, Nm(2 - k))
+                term1 = Ml(sinw0, Pw(cosw0, Nm(1 - k)), invK)
+            Else
+                f2 = Pw(sinw0, Nm(2 - k))
+                term1 = Ml(Nm(-1), cosw0, Pw(sinw0, Nm(1 - k)), invK)
+            End If
+            Say("Untuk " & Mv("k") & " = " & k.ToString() & ": suku pertama " & Mt(term1) & ", sisanya " & Mt(NmR(New Rat(k - 2, k - 1))) & " " & IntS(f2, v))
+            lvl += 1
+            Dim rest As Node = Integrate(f2, v)
+            lvl -= 1
+            If rest Is Nothing Then Return Nothing
+            Dim redRes As Node = Ad(term1, Ml(NmR(New Rat(k - 2, k - 1)), rest))
+            Say("Hasil: " & Mt(redRes))
+            Return redRes
+        End If
+
+        ' sin^genap * cos^negatif  (atau sebaliknya): ubah memakai sin^2 = 1 - cos^2
+        If (n < 0 AndAlso m > 0 AndAlso (m Mod 2) = 0) OrElse (m < 0 AndAlso n > 0 AndAlso (n Mod 2) = 0) Then
+            Dim f3 As Node
+            Dim sinw1 As Node = Fx("sin", w)
+            Dim cosw1 As Node = Fx("cos", w)
+            If n < 0 Then
+                Say("Pangkat sin genap dan cos negatif: ubah " & Mt(Pw(sinw1, Nm(2))) & " = " & Mt(Ad(Nm(1), Ng(Pw(cosw1, Nm(2))))) & ", lalu jabarkan")
+                f3 = Expand(Ml(Pw(Ad(Nm(1), Ng(Pw(cosw1, Nm(2)))), Nm(m \ 2)), Pw(cosw1, Nm(n))))
+            Else
+                Say("Pangkat cos genap dan sin negatif: ubah " & Mt(Pw(cosw1, Nm(2))) & " = " & Mt(Ad(Nm(1), Ng(Pw(sinw1, Nm(2))))) & ", lalu jabarkan")
+                f3 = Expand(Ml(Pw(Ad(Nm(1), Ng(Pw(sinw1, Nm(2)))), Nm(n \ 2)), Pw(sinw1, Nm(m))))
+            End If
+            Say("Integran menjadi: " & IntS(f3, v))
+            Return Integrate(f3, v)
+        End If
+
+        Dim wn As String = subNames(subCount)
+        Dim u As Node = Sy(wn)
+        Dim total As Integer = m + n
+        Dim invA As Node = Dv(Nm(1), la)
+        Dim g As Node
+        Dim back As Node
+        If (total Mod 2) = 0 Then
+            g = Ml(Pw(u, Nm(m)), Pw(Ad(Nm(1), Pw(u, Nm(2))), Nm((-total) \ 2 - 1)), invA)
+            back = Fx("tan", w)
+            Say("Jumlah pangkat sin dan cos genap: gunakan " & Mv(wn) & " = " & Mt(back) & ", sehingga " & Mt(Fx("sin", w)) & " = " & Mt(Dv(u, Pw(Ad(Nm(1), Pw(u, Nm(2))), Qn(1, 2)))) & ", " & Mt(Fx("cos", w)) & " = " & Mt(Pw(Ad(Nm(1), Pw(u, Nm(2))), Qn(-1, 2))) & ", dan " & Mt(Sy("d" & wn)) & " = " & Mt(Dv(Nm(1), Ad(Nm(1), Pw(u, Nm(2))))) & " d" & Mv("w"))
+        ElseIf (m Mod 2) <> 0 Then
+            g = Ml(Nm(-1), Pw(Ad(Nm(1), Ng(Pw(u, Nm(2)))), Nm((m - 1) \ 2)), Pw(u, Nm(n)), invA)
+            back = Fx("cos", w)
+            Say("Pangkat sin ganjil: gunakan " & Mv(wn) & " = " & Mt(back) & ", " & Mt(Sy("d" & wn)) & " = " & Mt(Ng(Fx("sin", w))) & " d" & Mv("w") & ", dan " & Mt(Pw(Fx("sin", w), Nm(2))) & " = " & Mt(Ad(Nm(1), Ng(Pw(u, Nm(2))))))
+        Else
+            g = Ml(Pw(u, Nm(m)), Pw(Ad(Nm(1), Ng(Pw(u, Nm(2)))), Nm((n - 1) \ 2)), invA)
+            back = Fx("sin", w)
+            Say("Pangkat cos ganjil: gunakan " & Mv(wn) & " = " & Mt(back) & ", " & Mt(Sy("d" & wn)) & " = " & Mt(Fx("cos", w)) & " d" & Mv("w") & ", dan " & Mt(Pw(Fx("cos", w), Nm(2))) & " = " & Mt(Ad(Nm(1), Ng(Pw(u, Nm(2))))))
+        End If
+        Say("Integral menjadi: " & IntS(g, wn))
+        subCount += 1
+        lvl += 1
+        Dim inner As Node = Integrate(g, wn)
+        lvl -= 1
+        subCount -= 1
+        If inner Is Nothing Then Return Nothing
+        Dim res As Node = Subst(inner, u, back)
+        Say("Substitusi balik " & Mv(wn) & " = " & Mt(back) & ": " & Mt(res))
+        Return res
+    End Function
+
+    ' ------------------------------------------------------------ tan/sec/cot/csc -> sin/cos
+    Private Function FindTrigArg(ByVal n As Node, ByVal v As String) As Node
+        If n.Args Is Nothing Then Return Nothing
+        If n.Kind = NK.Fn AndAlso (n.Name = "tan" OrElse n.Name = "sec" OrElse n.Name = "cot" OrElse n.Name = "csc") AndAlso HasVar(n.Args(0), v) Then Return n.Args(0)
+        For Each a As Node In n.Args
+            Dim r As Node = FindTrigArg(a, v)
+            If r IsNot Nothing Then Return r
+        Next
+        Return Nothing
+    End Function
+
+    Private Function RuleTrigRewrite(ByVal f As Node, ByVal v As String) As Node
+        Dim w As Node = FindTrigArg(f, v)
+        If w Is Nothing Then Return Nothing
+        Dim f2 As Node = RewriteTrig(f, w)
+        If f2.Key = f.Key Then Return Nothing
+        Say("Tulis ulang tan, sec, cot, csc dalam sin dan cos: " & IntS(f, v) & " = " & IntS(f2, v))
+        Return Integrate(f2, v)
+    End Function
+
+    ' ------------------------------------------------------------ fungsi khusus (tidak elementer)
+    Private Function SpecDef(ByVal name As String) As String
+        Dim z As Node = Sy("z")
+        Dim t As Node = Sy("t")
+        Dim eN As Node = Cs("e")
+        Dim piN As Node = Cs("pi")
+        Dim inf As Node = Sy(ChrW(&H221E))
+        Dim lhs As String = Mt(Fx(name, z))
+        Select Case name
+            Case "erf"
+                Return lhs & " = " & Mt(Ml(Nm(2), Pw(piN, Qn(-1, 2)), IntD(Pw(eN, Ng(Pw(t, Nm(2)))), "t", Nm(0), z)))
+            Case "erfi"
+                Return lhs & " = " & Mt(Ml(Nm(2), Pw(piN, Qn(-1, 2)), IntD(Pw(eN, Pw(t, Nm(2))), "t", Nm(0), z)))
+            Case "fresnelS"
+                Return lhs & " = " & Mt(IntD(Fx("sin", Ml(Qn(1, 2), piN, Pw(t, Nm(2)))), "t", Nm(0), z))
+            Case "fresnelC"
+                Return lhs & " = " & Mt(IntD(Fx("cos", Ml(Qn(1, 2), piN, Pw(t, Nm(2)))), "t", Nm(0), z))
+            Case "Si"
+                Return lhs & " = " & Mt(IntD(Dv(Fx("sin", t), t), "t", Nm(0), z))
+            Case "Ci"
+                Return lhs & " = " & Mt(Ml(Nm(-1), IntD(Dv(Fx("cos", t), t), "t", z, inf)))
+            Case "Ei"
+                Return lhs & " = " & Mt(IntD(Dv(Pw(eN, t), t), "t", Ml(Nm(-1), inf), z)) & " (nilai utama Cauchy)"
+            Case "li"
+                Return lhs & " = " & Mt(IntD(Pw(Fx("ln", t), Nm(-1)), "t", Nm(0), z)) & " (nilai utama Cauchy)"
+        End Select
+        Return ""
+    End Function
+
+    Private Function SpecialResult(ByVal f As Node, ByVal v As String, ByRef fname As String) As Node
+        Dim x As Node = Sy(v)
+        Dim eN As Node = Cs("e")
+        Dim piN As Node = Cs("pi")
+        Dim half As Node = Qn(1, 2)
+
+        ' 1. e^(a x^2 + b x + c)  ->  erf / erfi
+        If f.Kind = NK.Pow AndAlso f.Args(0).Kind = NK.Cst AndAlso f.Args(0).Name = "e" Then
+            Dim p As Poly = Poly.FromNode(f.Args(1), v)
+            If p IsNot Nothing AndAlso p.Deg = 2 Then
+                Dim a As Rat = p.Coef(2)
+                Dim hh As Rat = -p.Coef(1) / (New Rat(2, 1) * a)
+                Dim kk As Rat = p.Coef(0) - a * hh * hh
+                Dim absA As Rat = a
+                If a.Sign < 0 Then absA = -a
+                Dim sq As Node = Pw(NmR(absA), half)
+                Dim arg As Node = Ml(sq, Subt(x, NmR(hh)))
+                Dim pre As Node = Ml(Pw(eN, NmR(kk)), Pw(piN, half), Pw(Ml(Nm(2), sq), Nm(-1)))
+                If a.Sign < 0 Then
+                    fname = "erf"
+                    Return Ml(pre, Fx("erf", arg))
+                End If
+                fname = "erfi"
+                Return Ml(pre, Fx("erfi", arg))
+            End If
+        End If
+
+        ' 2. sin / cos (a x^2 + c)  ->  integral Fresnel
+        If f.Kind = NK.Fn AndAlso (f.Name = "sin" OrElse f.Name = "cos") Then
+            Dim p2 As Poly = Poly.FromNode(f.Args(0), v)
+            If p2 IsNot Nothing AndAlso p2.Deg = 2 AndAlso p2.Coef(1).IsZero Then
+                Dim a2 As Rat = p2.Coef(2)
+                Dim c0 As Rat = p2.Coef(0)
+                Dim absA2 As Rat = a2
+                If a2.Sign < 0 Then absA2 = -a2
+                Dim sgn As Node = Nm(1)
+                If a2.Sign < 0 Then sgn = Nm(-1)
+                Dim pre2 As Node = Pw(Ml(piN, Pw(Ml(Nm(2), NmR(absA2)), Nm(-1))), half)
+                Dim sc As Node = Pw(Ml(Nm(2), NmR(absA2), Pw(piN, Nm(-1))), half)
+                Dim fs As Node = Ml(pre2, Fx("fresnelS", Ml(x, sc)))
+                Dim fc As Node = Ml(pre2, Fx("fresnelC", Ml(x, sc)))
+                Dim cosc As Node = Fx("cos", NmR(c0))
+                Dim sinc As Node = Fx("sin", NmR(c0))
+                fname = "fresnelS"
+                If f.Name = "sin" Then
+                    ' sin(a x^2 + c) = sgn sin(|a| x^2) cos c + cos(|a| x^2) sin c
+                    Return Ad(Ml(sgn, cosc, fs), Ml(sinc, fc))
+                End If
+                ' cos(a x^2 + c) = cos(|a| x^2) cos c - sgn sin(|a| x^2) sin c
+                Return Ad(Ml(cosc, fc), Ng(Ml(sgn, sinc, fs)))
+            End If
+        End If
+
+        ' 3. sin(a x)/x, cos(a x)/x, e^(a x)/x^n
+        If f.Kind = NK.Mul AndAlso f.Args.Count = 2 Then
+            Dim g As Node = Nothing
+            Dim pw1 As Node = Nothing
+            For Each t As Node In f.Args
+                If t.Kind = NK.Pow AndAlso t.Args(0).Kind = NK.Sym AndAlso t.Args(0).Name = v AndAlso t.Args(1).Kind = NK.Num AndAlso t.Args(1).Val.IsInt AndAlso t.Args(1).Val.N <= -1 Then
+                    pw1 = t
+                Else
+                    g = t
+                End If
+            Next
+            If g IsNot Nothing AndAlso pw1 IsNot Nothing Then
+                Dim nn As Integer = CInt(-pw1.Args(1).Val.N)
+                Dim la As Node = Nothing
+                Dim lb As Node = Nothing
+                If nn = 1 AndAlso g.Kind = NK.Fn AndAlso (g.Name = "sin" OrElse g.Name = "cos") AndAlso IsLinear(g.Args(0), v, la, lb) AndAlso lb.Kind = NK.Num AndAlso lb.Val.IsZero Then
+                    If g.Name = "sin" Then
+                        fname = "Si"
+                        Return Fx("Si", Ml(la, x))
+                    End If
+                    fname = "Ci"
+                    Return Fx("Ci", Ml(la, x))
+                End If
+                If g.Kind = NK.Pow AndAlso g.Args(0).Kind = NK.Cst AndAlso g.Args(0).Name = "e" AndAlso IsLinear(g.Args(1), v, la, lb) AndAlso lb.Kind = NK.Num AndAlso lb.Val.IsZero Then
+                    If nn = 1 Then
+                        fname = "Ei"
+                        Return Fx("Ei", Ml(la, x))
+                    End If
+                    ' reduksi: integral e^(ax) x^(-n) dx
+                    fname = "reduce"
+                    Return g
+                End If
+            End If
+        End If
+
+        ' 4. 1/ln(x)  ->  li(x)
+        If f.Kind = NK.Pow AndAlso f.Args(0).Kind = NK.Fn AndAlso f.Args(0).Name = "ln" AndAlso f.Args(0).Args(0).Kind = NK.Sym AndAlso f.Args(0).Args(0).Name = v AndAlso f.Args(1).Kind = NK.Num AndAlso f.Args(1).Val.N = -1 AndAlso f.Args(1).Val.D = 1 Then
+            fname = "li"
+            Return Fx("li", x)
+        End If
+        Return Nothing
+    End Function
+
+    Private Function RuleSpecial(ByVal f As Node, ByVal v As String) As Node
+        Dim fname As String = Nothing
+        Dim res As Node = SpecialResult(f, v, fname)
+        If res Is Nothing Then Return Nothing
+        Dim x As Node = Sy(v)
+        If fname = "reduce" Then
+            ' f = e^(a x) * x^(-n), n >= 2  ->  integral parsial
+            Dim eAx As Node = res
+            Dim nn As Integer = 0
+            For Each t As Node In f.Args
+                If t.Kind = NK.Pow AndAlso t.Args(0).Kind = NK.Sym Then nn = CInt(-t.Args(1).Val.N)
+            Next
+            Dim la As Node = Nothing
+            Dim lb As Node = Nothing
+            IsLinear(eAx.Args(1), v, la, lb)
+            Dim lower As Node = Ml(eAx, Pw(x, Nm(1 - nn)))
+            Say("Tidak ada bentuk elementer, gunakan integral parsial dengan " & Mv("u") & " = " & Mt(Pw(x, Nm(-nn))) & " dan " & Mt(Sy("dv")) & " = " & Mt(eAx) & " d" & Mv(v))
+            Say("Diperoleh: " & IntS(f, v) & " = " & Mt(Ml(Nm(-1), eAx, Pw(x, Nm(1 - nn)), Dv(Nm(1), Nm(nn - 1)))) & " + " & Mt(Ml(Dv(la, Nm(nn - 1)))) & " " & IntS(lower, v))
+            lvl += 1
+            Dim inner As Node = Integrate(lower, v)
+            lvl -= 1
+            If inner Is Nothing Then Return Nothing
+            Dim total As Node = Ad(Ml(Nm(-1), eAx, Pw(x, Nm(1 - nn)), Dv(Nm(1), Nm(nn - 1))), Ml(Dv(la, Nm(nn - 1)), inner))
+            Say("Hasil: " & Mt(total))
+            Return total
+        End If
+        Say("Integral ini tidak memiliki antiturunan elementer; hasilnya dinyatakan dengan fungsi khusus:")
+        Say("Definisi: " & SpecDef(fname))
+        Say("Hasil: " & IntS(f, v) & " = " & Mt(res))
+        Return res
+    End Function
+
+    ' ------------------------------------------------------------ substitusi trigonometri
+    Private Function FindQuad(ByVal n As Node, ByVal v As String) As Node
+        If n.Args Is Nothing Then Return Nothing
+        If n.Kind = NK.Pow AndAlso n.Args(0).Kind = NK.Add AndAlso n.Args(1).Kind = NK.Num Then
+            Dim e As Rat = n.Args(1).Val
+            If e.D = 2 OrElse (e.IsInt AndAlso e.N <= -2) Then
+                Dim p As Poly = Poly.FromNode(n.Args(0), v)
+                If p IsNot Nothing AndAlso p.Deg = 2 Then Return n.Args(0)
+            End If
+        End If
+        For Each a As Node In n.Args
+            Dim r As Node = FindQuad(a, v)
+            If r IsNot Nothing Then Return r
+        Next
+        Return Nothing
+    End Function
+
+    Private Function ReplaceQ(ByVal n As Node, ByVal qKey As String, ByVal absA As Rat, ByVal root As Node) As Node
+        Select Case n.Kind
+            Case NK.Add
+                Dim l As New List(Of Node)
+                For Each t As Node In n.Args
+                    l.Add(ReplaceQ(t, qKey, absA, root))
+                Next
+                Return AdL(l)
+            Case NK.Mul
+                Dim l2 As New List(Of Node)
+                For Each t As Node In n.Args
+                    l2.Add(ReplaceQ(t, qKey, absA, root))
+                Next
+                Return MlL(l2)
+            Case NK.Pow
+                If n.Args(0).Key = qKey AndAlso n.Args(1).Kind = NK.Num Then
+                    Dim e As Rat = n.Args(1).Val
+                    Dim twoE As Rat = e * New Rat(2, 1)
+                    Return Ml(Pw(NmR(absA), NmR(e)), Pw(root, NmR(twoE)))
+                End If
+                Return Pw(ReplaceQ(n.Args(0), qKey, absA, root), ReplaceQ(n.Args(1), qKey, absA, root))
+            Case NK.Fn
+                Return Fx(n.Name, ReplaceQ(n.Args(0), qKey, absA, root))
+            Case Else
+                Return n
+        End Select
+    End Function
+
+    Private Function TrigOk(ByVal n As Node, ByVal th As Node, ByVal v As String) As Boolean
+        Select Case n.Kind
+            Case NK.Num, NK.Cst
+                Return True
+            Case NK.Sym
+                Return n.Name <> v AndAlso n.Key <> th.Key
+            Case NK.Fn
+                Return (n.Name = "sin" OrElse n.Name = "cos") AndAlso n.Args(0).Key = th.Key
+            Case NK.Pow
+                Dim b As Node = n.Args(0)
+                If b.Kind = NK.Num AndAlso n.Args(1).Kind = NK.Num Then Return True
+                If b.Kind = NK.Fn AndAlso n.Args(1).Kind = NK.Num AndAlso n.Args(1).Val.IsInt Then Return TrigOk(b, th, v)
+                Return False
+            Case Else
+                For Each t As Node In n.Args
+                    If Not TrigOk(t, th, v) Then Return False
+                Next
+                Return True
+        End Select
+    End Function
+
+    Private Function MultiAngle(ByVal name As String, ByVal k As Integer, ByVal th As Node) As Node
+        Dim s1 As Node = Fx("sin", th)
+        Dim c1 As Node = Fx("cos", th)
+        Dim sk As Node = s1
+        Dim ck As Node = c1
+        For j As Integer = 1 To k - 1
+            Dim sNew As Node = Expand(Ad(Ml(s1, ck), Ml(c1, sk)))
+            Dim cNew As Node = Expand(Ad(Ml(c1, ck), Ng(Ml(s1, sk))))
+            sk = sNew
+            ck = cNew
+        Next
+        If name = "sin" Then Return sk
+        Return ck
+    End Function
+
+    Private Function RewriteTrig(ByVal n As Node, ByVal th As Node) As Node
+        Select Case n.Kind
+            Case NK.Add
+                Dim l As New List(Of Node)
+                For Each t As Node In n.Args
+                    l.Add(RewriteTrig(t, th))
+                Next
+                Return AdL(l)
+            Case NK.Mul
+                Dim l2 As New List(Of Node)
+                For Each t As Node In n.Args
+                    l2.Add(RewriteTrig(t, th))
+                Next
+                Return MlL(l2)
+            Case NK.Pow
+                Return Pw(RewriteTrig(n.Args(0), th), RewriteTrig(n.Args(1), th))
+            Case NK.Fn
+                Dim a As Node = n.Args(0)
+                If a.Key = th.Key Then
+                    Select Case n.Name
+                        Case "tan" : Return Ml(Fx("sin", th), Pw(Fx("cos", th), Nm(-1)))
+                        Case "sec" : Return Pw(Fx("cos", th), Nm(-1))
+                        Case "csc" : Return Pw(Fx("sin", th), Nm(-1))
+                        Case "cot" : Return Ml(Fx("cos", th), Pw(Fx("sin", th), Nm(-1)))
+                    End Select
+                    Return n
+                End If
+                If (n.Name = "sin" OrElse n.Name = "cos") AndAlso a.Kind = NK.Mul AndAlso a.Args.Count = 2 AndAlso a.Args(0).Kind = NK.Num AndAlso a.Args(0).Val.IsInt AndAlso a.Args(1).Key = th.Key AndAlso a.Args(0).Val.N >= 2 AndAlso a.Args(0).Val.N <= 8 Then
+                    Return MultiAngle(n.Name, CInt(a.Args(0).Val.N), th)
+                End If
+                Return Fx(n.Name, RewriteTrig(a, th))
+            Case Else
+                Return n
+        End Select
+    End Function
+
+    Private Function RuleTrigSub(ByVal f As Node, ByVal v As String) As Node
+        Dim qNode As Node = FindQuad(f, v)
+        If qNode Is Nothing Then Return Nothing
+        Dim qp As Poly = Poly.FromNode(qNode, v)
+        Dim a As Rat = qp.Coef(2)
+        Dim b As Rat = qp.Coef(1)
+        Dim c As Rat = qp.Coef(0)
+        Dim hh As Rat = b / (New Rat(2, 1) * a)
+        Dim kk As Rat = c - a * hh * hh
+        Dim absA As Rat = a
+        If a.Sign < 0 Then absA = -a
+        Dim mode As Integer      ' 1 sin, 2 tan, 3 sec
+        Dim m2 As Rat
+        If a.Sign < 0 Then
+            If kk.Sign <= 0 Then Return Nothing
+            mode = 1
+            m2 = kk / absA
+        Else
+            Dim d As Rat = kk / a
+            If d.IsZero Then Return Nothing
+            If d.Sign > 0 Then
+                mode = 2
+                m2 = d
+            Else
+                mode = 3
+                m2 = -d
+            End If
+        End If
+        Dim x As Node = Sy(v)
+        Dim th As String = ChrW(&H3B8)
+        Dim thN As Node = Sy(th)
+        Dim sinT As Node = Fx("sin", thN)
+        Dim cosT As Node = Fx("cos", thN)
+        Dim uN As Node = Ad(x, NmR(hh))
+        Dim mN As Node = Pw(NmR(m2), Qn(1, 2))
+        Dim pNode As Node
+        Dim root As Node
+        Dim xOfT As Node
+        Dim dX As Node
+        Dim sBack As Node
+        Dim cBack As Node
+        Dim thBack As Node
+        Dim modeTxt As String
+        Dim sq As Node
+        Select Case mode
+            Case 1
+                pNode = Ad(NmR(m2), Ng(Pw(uN, Nm(2))))
+                sq = Pw(pNode, Qn(1, 2))
+                root = Ml(mN, cosT)
+                xOfT = Ml(mN, sinT)
+                dX = Ml(mN, cosT)
+                sBack = Dv(uN, mN)
+                cBack = Dv(sq, mN)
+                thBack = Fx("asin", Dv(uN, mN))
+                modeTxt = "bentuk " & Mf("m^2 - u^2")
+            Case 2
+                pNode = Ad(Pw(uN, Nm(2)), NmR(m2))
+                sq = Pw(pNode, Qn(1, 2))
+                root = Ml(mN, Pw(cosT, Nm(-1)))
+                xOfT = Ml(mN, sinT, Pw(cosT, Nm(-1)))
+                dX = Ml(mN, Pw(cosT, Nm(-2)))
+                sBack = Dv(uN, sq)
+                cBack = Dv(mN, sq)
+                thBack = Fx("atan", Dv(uN, mN))
+                modeTxt = "bentuk " & Mf("u^2 + m^2")
+            Case Else
+                pNode = Ad(Pw(uN, Nm(2)), NmR(-m2))
+                sq = Pw(pNode, Qn(1, 2))
+                root = Ml(mN, sinT, Pw(cosT, Nm(-1)))
+                xOfT = Ml(mN, Pw(cosT, Nm(-1)))
+                dX = Ml(mN, sinT, Pw(cosT, Nm(-2)))
+                sBack = Dv(sq, uN)
+                cBack = Dv(mN, uN)
+                thBack = Fx("acos", Dv(mN, uN))
+                modeTxt = "bentuk " & Mf("u^2 - m^2")
+        End Select
+
+        Dim g0 As Node = ReplaceQ(f, qNode.Key, absA, root)
+        Dim g1 As Node = Subst(g0, x, Subt(xOfT, NmR(hh)))
+        Dim g2 As Node = Expand(Ml(g1, dX))
+        If HasVar(g2, v) OrElse Not TrigOk(g2, thN, v) Then Return Nothing
+
+        If hh.IsZero Then
+            Say("Pada " & Mt(qNode) & " berlaku " & Mv("u") & " = " & Mt(x))
+        Else
+            Say("Lengkapi kuadrat: " & Mt(qNode) & " = " & Mt(Ad(NmR(kk), Ml(NmR(a), Pw(uN, Nm(2))))) & ", dengan " & Mv("u") & " = " & Mt(uN))
+        End If
+        Say("Gunakan substitusi trigonometri (" & modeTxt & "): " & Mt(uN) & " = " & Mt(xOfT) & ", sehingga " & Mt(sq) & " = " & Mt(root))
+        Say("Diferensial: d" & Mv(v) & " = " & Mt(dX) & " d" & Mv(th))
+        Say("Integral menjadi: " & IntS(g2, th))
+        lvl += 1
+        Dim inner As Node = Integrate(g2, th)
+        lvl -= 1
+        If inner Is Nothing Then Return Nothing
+
+        Dim r1 As Node = RewriteTrig(inner, thN)
+        Dim r2 As Node = Subst(r1, sinT, sBack)
+        Dim r3 As Node = Subst(r2, cosT, cBack)
+        Dim r4 As Node = Subst(r3, thN, thBack)
+        If HasVar(r4, th) Then Return Nothing
+        Say("Kembali ke " & Mv(v) & ": " & Mt(sinT) & " = " & Mt(sBack) & ",  " & Mt(cosT) & " = " & Mt(cBack) & ",  " & Mv(th) & " = " & Mt(thBack))
+        If mode = 3 Then
+            AssumePositive = True
+            Say("Catatan: hasil ini berlaku untuk cabang " & Mt(uN) & " > " & Mt(mN))
+        End If
+        Dim res As Node = Tidy(r4)
+        Say("Hasil: " & Mt(res))
+        Return res
+    End Function
+
     ' ------------------------------------------------------------ substitusi
     Private Function RuleSubst(ByVal f As Node, ByVal v As String) As Node
         If subCount >= subNames.Count Then Return Nothing
@@ -436,6 +986,25 @@ Public NotInheritable Class Solver
         Return t1
     End Function
 
+    ' apakah f = P(x)/Q(x) dengan P, Q polinom berkoefisien rasional dan Q berderajat >= 1?
+    Private Function IsRationalFn(ByVal f As Node, ByVal v As String) As Boolean
+        Dim fac As New List(Of Node)
+        If f.Kind = NK.Mul Then fac.AddRange(f.Args) Else fac.Add(f)
+        Dim numF As New List(Of Node)
+        Dim denB As New List(Of Node)
+        For Each t As Node In fac
+            If t.Kind = NK.Pow AndAlso IsIntNum(t.Args(1)) AndAlso t.Args(1).Val.Sign < 0 Then
+                denB.Add(Pw(t.Args(0), NmR(-t.Args(1).Val)))
+            Else
+                numF.Add(t)
+            End If
+        Next
+        If denB.Count = 0 Then Return False
+        Dim pN As Poly = Poly.FromNode(MlL(numF), v)
+        Dim qD As Poly = Poly.FromNode(MlL(denB), v)
+        Return pN IsNot Nothing AndAlso qD IsNot Nothing AndAlso qD.Deg >= 1
+    End Function
+
     Private Function OccursInner(ByVal n As Node, ByVal u As Node) As Boolean
         If n.Args Is Nothing Then Return False
         If n.Kind = NK.Pow AndAlso n.Args(0).Key = u.Key Then Return True
@@ -459,6 +1028,7 @@ Public NotInheritable Class Solver
         If HasVar(g, v) Then
             If Not isLin Then Return Nothing
             If Not OccursInner(ratio, u) Then Return Nothing
+            If IsRationalFn(f, v) Then Return Nothing
             xs = Dv(Subt(wn, lb), la)
             g = Expand(Subst(g, Sy(v), xs))
             If HasVar(g, v) Then Return Nothing
@@ -738,18 +1308,36 @@ Public NotInheritable Class Solver
         Dim mults As New List(Of Integer)
         Dim remP As Poly = Nothing
         FactorRational(qp, roots, mults, remP)
-        If remP.Deg = 1 OrElse remP.Deg > 2 Then Return Nothing
         Dim x As Node = Sy(v)
 
+        ' faktor kuadrat tak tereduksi (boleh berpangkat)
+        Dim quads As New List(Of Poly)
+        Dim qmult As New List(Of Integer)
+        Dim kappa As Rat = Rat.One
+        If remP.Deg = 0 Then
+            kappa = remP.Coef(0)
+        ElseIf remP.Deg >= 2 AndAlso (remP.Deg Mod 2) = 0 Then
+            kappa = remP.Cf(remP.Deg)
+            Dim sfParts As New List(Of Poly)
+            Dim sfMult As New List(Of Integer)
+            Poly.SqFree(remP, sfParts, sfMult)
+            For i As Integer = 0 To sfParts.Count - 1
+                If sfParts(i).Deg <> 2 Then Return Nothing
+                quads.Add(sfParts(i))
+                qmult.Add(sfMult(i))
+            Next
+        Else
+            Return Nothing
+        End If
+
         Dim facNodes As New List(Of Node)
+        If Not kappa.IsOne Then facNodes.Add(NmR(kappa))
         For j As Integer = 0 To roots.Count - 1
             facNodes.Add(Pw(Ad(x, NmR(-roots(j))), Nm(mults(j))))
         Next
-        If remP.Deg = 2 Then
-            facNodes.Add(remP.ToNode(v))
-        ElseIf Not remP.Coef(0).IsOne Then
-            facNodes.Insert(0, NmR(remP.Coef(0)))
-        End If
+        For j As Integer = 0 To quads.Count - 1
+            facNodes.Add(Pw(quads(j).ToNode(v), Nm(qmult(j))))
+        Next
         Say("Faktorkan penyebut: " & Mt(Fx("Q", x)) & " = " & Mt(MlL(facNodes)))
 
         ' basis polinom
@@ -762,11 +1350,13 @@ Public NotInheritable Class Solver
                 basis.Add(ExactDiv(qp, pwr))
             Next
         Next
-        If remP.Deg = 2 Then
-            Dim qr As Poly = ExactDiv(qp, remP)
-            basis.Add(Poly.PMul(Poly.XPoly(), qr))
-            basis.Add(qr)
-        End If
+        For j As Integer = 0 To quads.Count - 1
+            For k As Integer = 1 To qmult(j)
+                Dim qr As Poly = ExactDiv(qp, Poly.PPow(quads(j), k))
+                basis.Add(Poly.PMul(Poly.XPoly(), qr))
+                basis.Add(qr)
+            Next
+        Next
         Dim n As Integer = qp.Deg
         If basis.Count <> n Then Return Nothing
 
@@ -782,11 +1372,14 @@ Public NotInheritable Class Solver
                 li += 1
             Next
         Next
-        If remP.Deg = 2 Then
-            Dim bsym As Node = Sy(letters(li).ToString())
-            Dim csym As Node = Sy(letters(li + 1).ToString())
-            tmpl.Add(Mt(Dv(Ad(Ml(bsym, x), csym), remP.ToNode(v))))
-        End If
+        For j As Integer = 0 To quads.Count - 1
+            For k As Integer = 1 To qmult(j)
+                Dim bsym As Node = Sy(letters(li).ToString())
+                Dim csym As Node = Sy(letters(li + 1).ToString())
+                tmpl.Add(Mt(Dv(Ad(Ml(bsym, x), csym), Pw(quads(j).ToNode(v), Nm(k)))))
+                li += 2
+            Next
+        Next
         Say("Uraikan menjadi pecahan parsial: " & Mt(Dv(Fx("P", x), Fx("Q", x))) & " = " & String.Join(" + ", tmpl.ToArray()))
         Dim unk As New List(Of String)
         For i As Integer = 0 To n - 1
@@ -816,40 +1409,28 @@ Public NotInheritable Class Solver
 
         ' dekomposisi dan integral tiap suku
         Dim decomp As New List(Of Node)
-        Dim pieces As New List(Of Node)
         Dim idx As Integer = 0
         For j As Integer = 0 To roots.Count - 1
             Dim lnode As Node = Ad(x, NmR(-roots(j)))
             For k As Integer = 1 To mults(j)
                 Dim aCoef As Rat = sol(idx)
                 idx += 1
-                If aCoef.IsZero Then Continue For
-                Dim term As Node = Ml(NmR(aCoef), Pw(lnode, Nm(-k)))
-                decomp.Add(term)
-                Dim piece As Node
-                If k = 1 Then
-                    piece = Ml(NmR(aCoef), Fx("ln", Fx("abs", lnode)))
-                Else
-                    piece = Ml(NmR(aCoef), Pw(lnode, Nm(1 - k)), NmR(New Rat(1, 1 - k)))
-                End If
-                pieces.Add(piece)
+                If Not aCoef.IsZero Then decomp.Add(Ml(NmR(aCoef), Pw(lnode, Nm(-k))))
             Next
         Next
-        Dim bQ As Rat = Rat.Zero
-        Dim cQ As Rat = Rat.Zero
-        If remP.Deg = 2 Then
-            bQ = sol(idx)
-            cQ = sol(idx + 1)
-            If Not bQ.IsZero OrElse Not cQ.IsZero Then
-                decomp.Add(Dv(Ad(Ml(NmR(bQ), x), NmR(cQ)), remP.ToNode(v)))
-            End If
-        End If
+        For j As Integer = 0 To quads.Count - 1
+            For k As Integer = 1 To qmult(j)
+                Dim bQ As Rat = sol(idx)
+                Dim cQ As Rat = sol(idx + 1)
+                idx += 2
+                If Not bQ.IsZero OrElse Not cQ.IsZero Then
+                    decomp.Add(Dv(Ad(Ml(NmR(bQ), x), NmR(cQ)), Pw(quads(j).ToNode(v), Nm(k))))
+                End If
+            Next
+        Next
         Say("Hasil dekomposisi: " & Mt(AdL(decomp)))
 
-        For Each term As Node In decomp
-            ' hanya untuk keterangan; integral dihitung langsung di bawah
-        Next
-        Dim lineNo As Integer = 0
+        Dim pieces As New List(Of Node)
         idx = 0
         For j As Integer = 0 To roots.Count - 1
             Dim lnode As Node = Ad(x, NmR(-roots(j)))
@@ -858,15 +1439,32 @@ Public NotInheritable Class Solver
                 idx += 1
                 If aCoef.IsZero Then Continue For
                 Dim term As Node = Ml(NmR(aCoef), Pw(lnode, Nm(-k)))
-                Say("Suku " & Mt(term) & ": " & IntS(term, v) & " = " & Mt(pieces(lineNo)))
-                lineNo += 1
+                Dim piece As Node
+                If k = 1 Then
+                    piece = Ml(NmR(aCoef), Fx("ln", Fx("abs", lnode)))
+                Else
+                    piece = Ml(NmR(aCoef), Pw(lnode, Nm(1 - k)), NmR(New Rat(1, 1 - k)))
+                End If
+                Say("Suku " & Mt(term) & ": " & IntS(term, v) & " = " & Mt(piece))
+                pieces.Add(piece)
             Next
         Next
-        If remP.Deg = 2 AndAlso (Not bQ.IsZero OrElse Not cQ.IsZero) Then
-            Dim qt As Node = QuadTerm(bQ, cQ, remP, v)
-            If qt Is Nothing Then Return Nothing
-            pieces.Add(qt)
-        End If
+        For j As Integer = 0 To quads.Count - 1
+            For k As Integer = 1 To qmult(j)
+                Dim bQ As Rat = sol(idx)
+                Dim cQ As Rat = sol(idx + 1)
+                idx += 2
+                If bQ.IsZero AndAlso cQ.IsZero Then Continue For
+                Dim qt As Node
+                If k = 1 Then
+                    qt = QuadTerm(bQ, cQ, quads(j), v)
+                Else
+                    qt = QuadPowTerm(bQ, cQ, quads(j), k, v)
+                End If
+                If qt Is Nothing Then Return Nothing
+                pieces.Add(qt)
+            Next
+        Next
         Return AdL(pieces)
     End Function
 
@@ -920,6 +1518,57 @@ Public NotInheritable Class Solver
         End If
         Return AdL(pieces)
     End Function
+    ' reduksi: integral du/(u^2+d)^k  (d > 0)
+    Private Function IReduce(ByVal uN As Node, ByVal rn As Node, ByVal d As Rat, ByVal k As Integer) As Node
+        If k = 1 Then
+            Dim sq As Node = Pw(NmR(d), Qn(-1, 2))
+            Return Ml(sq, Fx("atan", Ml(uN, sq)))
+        End If
+        Dim prev As Node = IReduce(uN, rn, d, k - 1)
+        Dim den As Rat = d * New Rat(2 * (k - 1), 1)
+        Dim t1 As Node = Ml(uN, Pw(Ml(NmR(den), Pw(rn, Nm(k - 1))), Nm(-1)))
+        Dim t2 As Node = Ml(NmR(New Rat(2 * k - 3, 1) / den), prev)
+        Return Ad(t1, t2)
+    End Function
+
+    Private Function QuadPowTerm(ByVal bb As Rat, ByVal cc As Rat, ByVal rq As Poly, ByVal j As Integer, ByVal v As String) As Node
+        Dim b As Rat = rq.Coef(1)
+        Dim c As Rat = rq.Coef(0)
+        Dim x As Node = Sy(v)
+        Dim rn As Node = rq.ToNode(v)
+        Dim two As New Rat(2, 1)
+        Dim four As New Rat(4, 1)
+        If (b * b - four * c).Sign >= 0 Then Return Nothing
+        Dim lead As Rat = bb / two
+        Dim kk As Rat = cc - lead * b
+        Dim numer As Node = Ad(Ml(NmR(bb), x), NmR(cc))
+        Dim pieces As New List(Of Node)
+        Say("Suku kuadrat berpangkat " & Mt(Dv(numer, Pw(rn, Nm(j)))) & "  (penyebut tak dapat difaktorkan)")
+        If Not bb.IsZero Then
+            Dim p1 As Node = Ml(NmR(lead), Pw(rn, Nm(1 - j)), NmR(New Rat(1, 1 - j)))
+            Say("Pisahkan pembilang: " & Mt(numer) & " = " & Par(NmR(lead)) & Mt(ParN(Deriv(rn, v))) & " + " & Par(NmR(kk)) & ". Bagian turunan penyebut memakai aturan pangkat: " & Mt(p1))
+            pieces.Add(p1)
+        End If
+        If Not kk.IsZero Then
+            Dim d As Rat = c - (b * b) / four
+            Dim uN As Node = Ad(x, NmR(b / two))
+            Say("Lengkapi kuadrat: " & Mt(rn) & " = " & Mt(Ad(Pw(uN, Nm(2)), NmR(d))) & ", dengan " & Mv("u") & " = " & Mt(uN))
+            Dim su As Node = Sy("u")
+            Dim sd As Node = Sy("d")
+            Dim sk As Node = Sy("k")
+            Dim q2 As Node = Ad(Pw(su, Nm(2)), sd)
+            Dim lhs As Node = Pw(Pw(q2, sk), Nm(-1))
+            Dim rhs1 As Node = Ml(su, Pw(Ml(Nm(2), sd, Ad(sk, Nm(-1)), Pw(q2, Ad(sk, Nm(-1)))), Nm(-1)))
+            Dim rhs2 As Node = Ml(Ad(Ml(Nm(2), sk), Nm(-3)), Pw(Ml(Nm(2), sd, Ad(sk, Nm(-1))), Nm(-1)))
+            Dim lhs2 As Node = Pw(Pw(q2, Ad(sk, Nm(-1))), Nm(-1))
+            Say("Rumus reduksi: " & IntS(lhs, "u") & " = " & Mt(rhs1) & " + " & Mt(rhs2) & " " & IntS(lhs2, "u"))
+            Dim ij As Node = IReduce(uN, rn, d, j)
+            Dim p2 As Node = Ml(NmR(kk), ij)
+            Say("Terapkan berulang dari " & Mv("k") & " = 1 sampai " & Mv("k") & " = " & j.ToString() & ": " & Mt(p2))
+            pieces.Add(p2)
+        End If
+        Return AdL(pieces)
+    End Function
 End Class
 
 ' =====================================================================
@@ -927,7 +1576,7 @@ End Class
 ' =====================================================================
 Public Module IntegralEngine
 
-    Private Function Verify(ByVal f As Node, ByVal anti As Node, ByVal v As String, ByRef total As Integer) As Integer
+    Private Function Verify(ByVal f As Node, ByVal anti As Node, ByVal v As String, ByVal positiveOnly As Boolean, ByRef total As Integer) As Integer
         Dim syms As New HashSet(Of String)
         CollectSyms(f, syms)
         CollectSyms(anti, syms)
@@ -944,6 +1593,7 @@ Public Module IntegralEngine
         Dim okN As Integer = 0
         Dim bad As Integer = 0
         For Each p As Double In pts
+            If positiveOnly AndAlso p <= 0 Then Continue For
             vals(v) = p
             Dim a As Double = EvalNode(d, vals)
             Dim b As Double = EvalNode(f, vals)
@@ -958,6 +1608,20 @@ Public Module IntegralEngine
 
     Private Function NumFmt(ByVal d As Double) As String
         Return d.ToString("0.##########", CultureInfo.InvariantCulture)
+    End Function
+
+    Private Function HasSpecial(ByVal n As Node) As Boolean
+        If n.Kind = NK.Fn Then
+            Select Case n.Name
+                Case "erf", "erfi", "fresnelS", "fresnelC", "Si", "Ci", "Ei", "li"
+                    Return True
+            End Select
+        End If
+        If n.Args Is Nothing Then Return False
+        For Each a As Node In n.Args
+            If HasSpecial(a) Then Return True
+        Next
+        Return False
     End Function
 
     Private Sub AddLn(ByVal rp As Report, ByVal bag As TokenBag, ByVal kind As LK, ByVal level As Integer, ByVal text As String)
@@ -1035,8 +1699,8 @@ Public Module IntegralEngine
         If anti Is Nothing Then
             If failMsg Is Nothing Then failMsg = "tidak ditemukan metode yang cocok (bisa jadi integral ini tidak memiliki bentuk elementer)."
             AddLn(rp, bag, LK.Warn, 0, "GAGAL: " & failMsg)
-            AddLn(rp, bag, LK.Plain, 0, "Metode yang tersedia: linearitas, rumus dasar, substitusi, parsial (LIATE, termasuk siklik), pangkat sin/cos, pecahan parsial.")
-            AddLn(rp, bag, LK.Plain, 0, "Belum didukung: substitusi trigonometri (mis. sqrt(1-x^2)), penyebut kuadrat berpangkat, dan fungsi khusus.")
+            AddLn(rp, bag, LK.Plain, 0, "Metode yang tersedia: linearitas, rumus dasar, substitusi, substitusi trigonometri, parsial (LIATE, termasuk siklik), pangkat sin/cos, pecahan parsial (termasuk kuadrat berpangkat), dan fungsi khusus (erf, Fresnel, Si, Ci, Ei, li).")
+            AddLn(rp, bag, LK.Plain, 0, "Belum didukung: bentuk akar/kuadrat yang bercampur dengan faktor lain yang tak dapat diubah ke sin dan cos, kuadrat berpangkat dengan akar irasional, serta fungsi non-elementer di luar daftar di atas (mis. sin(x^3)).")
             Return rp
         End If
         anti = Tidy(Simp(anti))
@@ -1053,6 +1717,7 @@ Public Module IntegralEngine
         Next
         AddLn(rp, bag, LK.Blank, 0, "")
 
+        Dim special As Boolean = HasSpecial(anti)
         AddLn(rp, bag, LK.Heading, 0, "HASIL (integral tak tentu)")
         AddLn(rp, bag, LK.Result, 0, bag.Add(IntN(fx0, v)) & " = " & bag.Add(anti) & " + " & bag.Add(Sy("C")))
         rp.Solved = True
@@ -1060,13 +1725,17 @@ Public Module IntegralEngine
         rp.ResultPlain = IntSym & " " & Fmt(fx0) & " d" & v & " = " & Fmt(anti) & " + C"
 
         Dim tot As Integer = 0
-        Dim vr As Integer = Verify(fx0, anti, v, tot)
+        Dim vr As Integer = Verify(fx0, anti, v, solver.AssumePositive, tot)
         If vr = 1 Then
             AddLn(rp, bag, LK.Plain, 0, "Verifikasi: turunan hasil = integran (cocok di " & tot & " titik uji).")
         ElseIf vr = -1 Then
             AddLn(rp, bag, LK.Warn, 0, "PERINGATAN: uji numerik menunjukkan turunan hasil tidak cocok dengan integran. Periksa kembali jawaban ini!")
         Else
             AddLn(rp, bag, LK.Plain, 0, "Verifikasi numerik tidak dapat dilakukan (terlalu sedikit titik uji yang terdefinisi).")
+        End If
+
+        If special Then
+            AddLn(rp, bag, LK.Plain, 0, "Catatan: hasil memuat fungsi khusus (bukan fungsi elementer); nilai numeriknya dihitung dengan deret/asimtotik, akurasi sekitar 8 angka.")
         End If
 
         If hasLo Then
@@ -1101,7 +1770,7 @@ Public Module IntegralEngine
                 AddLn(rp, bag, LK.Warn, 0, "PERINGATAN: integran tidak terdefinisi atau tak terbatas di dalam interval [" & NumFmt(a) & ", " & NumFmt(b) & "]. Ini integral tak wajar; rumus F(b) - F(a) di atas tidak berlaku.")
             Else
                 Dim approx As String = ""
-                If Not (ex.Kind = NK.Num AndAlso ex.Val.IsInt) Then approx = " " & ChrW(&H2248) & " " & NumFmt(exact)
+                If Not (ex.Kind = NK.Num AndAlso ex.Val.IsInt) Then approx = " " & ChrW(&H2248) & " " & If(special, exact.ToString("0.######", CultureInfo.InvariantCulture), NumFmt(exact))
                 AddLn(rp, bag, LK.Result, 0, bag.Add(IntD(fx0, v, loN, hiN)) & " = " & bag.Add(ex) & approx)
                 rp.ResultLatex = "\int_{" & ToLatex(loN) & "}^{" & ToLatex(hiN) & "} " & ToLatex(fx0) & "\,dx = " & ToLatex(ex)
                 If approx.Length > 0 Then rp.ResultLatex &= " \approx " & NumFmt(exact)
@@ -1112,6 +1781,8 @@ Public Module IntegralEngine
                 Dim ssum As Double = 0
                 For i As Integer = 0 To nn
                     vals(v) = a + i * hstep
+                    If i = 0 Then vals(v) = a + 0.0000000001 * (b - a)
+                    If i = nn Then vals(v) = b - 0.0000000001 * (b - a)
                     Dim y As Double = EvalNode(fx0, vals)
                     Dim wgt As Double = 2
                     If i = 0 OrElse i = nn Then

@@ -75,14 +75,23 @@ Klik dua kali `build.bat` untuk menghasilkan `SolverIntegral.exe`.
 - Rumus dasar & aturan pangkat
 - Substitusi (termasuk substitusi linear)
 - Integral parsial berbasis **LIATE**, termasuk kasus berulang dan **siklik** (mis. $e^x \sin x$)
-- Pangkat trigonometri ($\sin^m x \cos^n x$, $\tan^n x$)
-- Pecahan parsial (pembagian polinom, faktorisasi akar rasional, dan faktor kuadrat tak tereduksi $\ln + \arctan$)
+- Pangkat trigonometri ($\sin^m x \cos^n x$, $\tan^n x$), termasuk pangkat **negatif** ($\sec^k$, $\csc^k$ dengan rumus reduksi)
+- Pecahan parsial: pembagian polinom, faktorisasi akar rasional, faktor kuadrat tak tereduksi ($\ln + \arctan$), dan **faktor kuadrat berpangkat** (mis. $\frac{1}{(x^2+1)^2}$) lewat dekomposisi bebas-kuadrat (Yun) + rumus reduksi
+- **Substitusi trigonometri** untuk bentuk $\sqrt{a^2-u^2}$ ($u=m\sin\theta$), $\sqrt{u^2+m^2}$ ($u=m\tan\theta$), dan $\sqrt{u^2-m^2}$ ($u=m\sec\theta$), setelah melengkapi kuadrat; hasil dikembalikan ke $x$ (termasuk sudut ganda)
 - Bentuk $\frac{1}{\sqrt{c - ax^2}}$
+- **Fungsi khusus (integral non-elementer)**, dinyatakan dalam:
+  - $\operatorname{erf}$ / $\operatorname{erfi}$ untuk $e^{ax^2+bx+c}$
+  - Integral Fresnel $S$, $C$ untuk $\sin(ax^2+c)$ dan $\cos(ax^2+c)$
+  - $\operatorname{Si}$, $\operatorname{Ci}$, $\operatorname{Ei}$ untuk $\frac{\sin ax}{x}$, $\frac{\cos ax}{x}$, $\frac{e^{ax}}{x^n}$
+  - $\operatorname{li}$ untuk $\frac{1}{\ln x}$
+
+  Nilai numerik fungsi khusus (untuk integral tentu) dihitung dengan deret/asimtotik berakurasi sekitar 8 angka.
 
 **Batasan Saat Ini:**
-- Belum mendukung substitusi trigonometri (mis. $\sqrt{1 - x^2}$)
-- Belum mendukung penyebut kuadrat berpangkat (mis. $\frac{1}{(x^2+1)^2}$)
-- Fungsi non-elementer (mis. $\sin(x^2)$) akan secara eksplisit dilaporkan **`GAGAL`** oleh aplikasi.
+- Substitusi trigonometri hanya berlaku bila seluruh integran dapat diubah menjadi suku-suku $\sin^p\theta\cos^q\theta$ (mis. tidak untuk akar kuadrat yang masih dikalikan faktor linear lain di penyebut).
+- Pada cabang $\sqrt{u^2-m^2}$ hasil berlaku untuk $u > m$ (aplikasi menuliskan catatan ini).
+- Kuadrat berpangkat dengan akar irasional ditangani lewat substitusi trigonometri (bukan pecahan parsial).
+- Fungsi non-elementer di luar daftar di atas (mis. $\sin(x^3)$, $x^x$) tetap dilaporkan **`GAGAL`** oleh aplikasi.
 
 ---
 
@@ -150,19 +159,49 @@ Semua hasil dan gambar di bawah ini dihasilkan **langsung oleh mesin `IntegralEn
 
 ---
 
-### 6. Penanganan Integral Non-Elementer (`sin(x^2)`)
+### 6. Integral Non-Elementer dengan Fungsi Khusus (Integral Tentu)
 
-Ketika diberikan integral Fresnel `sin(x^2)`, aplikasi dengan jujur melaporkan kegagalan alih-alih memberikan hasil yang salah:
+- **Input**: `sin(x^2)` dengan batas bawah `0`, batas atas `1`
+- **Metode**: Tidak ada antiturunan elementer → dinyatakan dengan integral Fresnel $S(z)=\int_0^z \sin\left(\tfrac{\pi t^2}{2}\right)dt$
+- **Hasil LaTeX**:
+  $$\int_{0}^{1} \sin\left(x^{2}\right)\,dx = \sqrt{\frac{\pi}{2}} S\left(\sqrt{\frac{2}{\pi}}\right) \approx 0.3102683017$$
+- **Verifikasi**: Turunan hasil = integran (12 titik uji); Aturan Simpson = `0.3102683017` (**cocok**).
 
-```text
-SOAL
-   ∫ sin(x^2) dx
-   bentuk terbaca: f(x) = sin(x^2)
+---
 
-GAGAL: tidak ditemukan metode yang cocok (bisa jadi integral ini tidak memiliki bentuk elementer).
-   Metode yang tersedia: linearitas, rumus dasar, substitusi, parsial (LIATE, termasuk siklik), pangkat sin/cos, pecahan parsial.
-   Belum didukung: substitusi trigonometri (mis. sqrt(1-x^2)), penyebut kuadrat berpangkat, dan fungsi khusus.
-```
+### 7. Substitusi Trigonometri (Tak Tentu)
+
+- **Input**: `sqrt(x^2+1)`
+- **Metode**: $x=\tan\theta$, integral menjadi $\int\sec^3\theta\,d\theta$, diselesaikan dengan rumus reduksi sekan, lalu dikembalikan ke $x$
+- **Hasil LaTeX**:
+  $$\int \sqrt{x^{2} + 1}\,dx = \frac{x \sqrt{x^{2} + 1}}{2} + \frac{\ln\left|x + \sqrt{x^{2} + 1}\right|}{2} + C$$
+- **Verifikasi**: Turunan hasil = integran (cocok di 12 titik uji).
+
+- **Input**: `sqrt(1-x^2)` → $x=\sin\theta$
+  $$\int \sqrt{1-x^{2}}\,dx = \frac{x \sqrt{1 - x^{2}}}{2} + \frac{\arcsin\left(x\right)}{2} + C$$
+
+---
+
+### 8. Penyebut Kuadrat Berpangkat (Tak Tentu)
+
+- **Input**: `1/(x^2+1)^2`
+- **Metode**: Rumus reduksi $\int\frac{du}{(u^2+d)^k}$
+- **Hasil LaTeX**:
+  $$\int \frac{1}{\left(x^{2} + 1\right)^{2}}\,dx = \frac{x}{2 \left(x^{2} + 1\right)} + \frac{\arctan\left(x\right)}{2} + C$$
+
+- **Input**: `1/((x-1)*(x^2+1)^2)` → pecahan parsial dengan faktor linear **dan** kuadrat berpangkat
+  $$\int \frac{1}{(x^{2}+1)^{2}(x-1)}\,dx = -\frac{x}{4(x^{2}+1)} - \frac{\arctan x}{2} - \frac{\ln(x^{2}+1)}{8} + \frac{1}{4(x^{2}+1)} + \frac{\ln|x-1|}{4} + C$$
+
+---
+
+### 9. Fungsi Khusus Lain
+
+| Input | Hasil |
+| :--- | :--- |
+| `e^(-x^2)` | $\frac{\sqrt{\pi}}{2}\operatorname{erf}(x) + C$ |
+| `sin(x)/x` | $\operatorname{Si}(x) + C$ |
+| `e^x/x^2` | $\operatorname{Ei}(x) - \frac{e^x}{x} + C$ |
+| `1/ln(x)` | $\operatorname{li}(x) + C$ |
 
 ---
 
@@ -175,4 +214,7 @@ GAGAL: tidak ditemukan metode yang cocok (bisa jadi integral ini tidak memiliki 
 | 3 | `(2*x+3)/(x^2+x+1)` | Tak tentu | `4√3·arctan(2√3(x+1/2)/3)/3 + ln(x^2+x+1) + C` | — | Cocok (12 titik) |
 | 4 | `x^2*sin(x)` | `[0, pi]` | `pi^2 - 4` | `5.8696044011` | Cocok |
 | 5 | `sin(x)^2*cos(x)^2` | `[0, pi/2]` | `pi/16` | `0.1963495408` | Cocok |
-| 6 | `sin(x^2)` | Tak tentu | — | — | `GAGAL` (non-elementer) |
+| 6 | `sin(x^2)` | `[0, 1]` | `sqrt(pi/2)·S(sqrt(2/pi))` | `0.3102683017` | Cocok |
+| 7 | `sqrt(x^2+1)` | Tak tentu | `x·sqrt(x^2+1)/2 + ln\|x+sqrt(x^2+1)\|/2 + C` | — | Cocok (12 titik) |
+| 8 | `1/(x^2+1)^2` | Tak tentu | `x/(2(x^2+1)) + arctan(x)/2 + C` | — | Cocok (12 titik) |
+| 9 | `e^(-x^2)` | `[0, 1]` | `sqrt(pi)·erf(1)/2` | `0.7468241328` | Cocok |

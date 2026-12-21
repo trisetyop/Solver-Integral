@@ -256,6 +256,81 @@ Public NotInheritable Class Poly
         remn = New Poly(work.GetRange(0, b.Deg))
     End Sub
 
+    Public Function Derivative() As Poly
+        Dim l As New List(Of Rat)
+        For i As Integer = 1 To Cf.Count - 1
+            l.Add(Cf(i) * New Rat(i, 1))
+        Next
+        Return New Poly(l)
+    End Function
+
+    Public Function Scaled(ByVal r As Rat) As Poly
+        Dim l As New List(Of Rat)
+        For Each c As Rat In Cf
+            l.Add(c * r)
+        Next
+        Return New Poly(l)
+    End Function
+
+    Public Function Monic() As Poly
+        If Cf.Count = 0 Then Return Me
+        Return Scaled(Rat.One / Cf(Cf.Count - 1))
+    End Function
+
+    Public Shared Function PSub(ByVal a As Poly, ByVal b As Poly) As Poly
+        Return PAdd(a, b.Scaled(New Rat(-1, 1)))
+    End Function
+
+    Public Shared Function PPow(ByVal a As Poly, ByVal k As Integer) As Poly
+        Dim r As Poly = FromConst(Rat.One)
+        For i As Integer = 1 To k
+            r = PMul(r, a)
+        Next
+        Return r
+    End Function
+
+    Public Shared Function PGcd(ByVal a As Poly, ByVal b As Poly) As Poly
+        Dim x As Poly = a
+        Dim y As Poly = b
+        While y.Deg >= 0
+            Dim q As Poly = Nothing
+            Dim r As Poly = Nothing
+            DivMod(x, y, q, r)
+            x = y
+            y = r
+        End While
+        If x.Deg < 0 Then Return x
+        Return x.Monic()
+    End Function
+
+    ' dekomposisi bebas-kuadrat (Yun): p = hasil kali (parts(i))^(mults(i))
+    Public Shared Sub SqFree(ByVal p As Poly, ByVal parts As List(Of Poly), ByVal mults As List(Of Integer))
+        Dim f As Poly = p.Monic()
+        Dim fd As Poly = f.Derivative()
+        Dim a0 As Poly = PGcd(f, fd)
+        Dim q As Poly = Nothing
+        Dim r As Poly = Nothing
+        DivMod(f, a0, q, r)
+        Dim b As Poly = q
+        DivMod(fd, a0, q, r)
+        Dim c As Poly = q
+        Dim d As Poly = PSub(c, b.Derivative())
+        Dim i As Integer = 1
+        While b.Deg > 0 AndAlso i < 20
+            Dim a As Poly = PGcd(b, d)
+            If a.Deg > 0 Then
+                parts.Add(a)
+                mults.Add(i)
+            End If
+            DivMod(b, a, q, r)
+            b = q
+            DivMod(d, a, q, r)
+            c = q
+            d = PSub(c, b.Derivative())
+            i += 1
+        End While
+    End Sub
+
     Public Function EvalAt(ByVal x As Rat) As Rat
         Dim r As Rat = Rat.Zero
         For i As Integer = Cf.Count - 1 To 0 Step -1
@@ -480,13 +555,19 @@ Public Module MathCore
     Private Function SimpFn(ByVal name As String, ByVal a As Node) As Node
         Dim isZero As Boolean = (a.Kind = NK.Num AndAlso a.Val.IsZero)
         Dim pm As Rat = PiMult(a)
+        If a.Kind = NK.Num Then
+            If name = "asin" AndAlso a.Val.IsOne Then Return Ml(Qn(1, 2), Cs("pi"))
+            If name = "atan" AndAlso a.Val.IsOne Then Return Ml(Qn(1, 4), Cs("pi"))
+            If name = "acos" AndAlso a.Val.IsOne Then Return Nm(0)
+            If name = "acos" AndAlso a.Val.IsZero Then Return Ml(Qn(1, 2), Cs("pi"))
+        End If
         Select Case name
             Case "ln"
                 If a.Kind = NK.Num AndAlso a.Val.IsOne Then Return Nm(0)
                 If a.Kind = NK.Cst AndAlso a.Name = "e" Then Return Nm(1)
                 If a.Kind = NK.Pow AndAlso a.Args(0).Kind = NK.Cst AndAlso a.Args(0).Name = "e" Then Return a.Args(1)
                 If a.Kind = NK.Fn AndAlso a.Name = "abs" AndAlso a.Args(0).Kind = NK.Pow AndAlso a.Args(0).Args(0).Kind = NK.Cst AndAlso a.Args(0).Args(0).Name = "e" Then Return a.Args(0).Args(1)
-            Case "sin", "tan", "asin", "atan", "sinh", "tanh", "cot", "csc"
+            Case "sin", "tan", "asin", "atan", "sinh", "tanh", "cot", "csc", "erf", "erfi", "fresnelS", "fresnelC", "Si"
                 If isZero AndAlso name <> "cot" AndAlso name <> "csc" Then Return Nm(0)
                 If LeadNeg(a) Then Return Ng(Fx(name, Ng(a)))
                 If pm IsNot Nothing Then
@@ -855,6 +936,14 @@ Public Module MathCore
                     Case "cosh" : Return Ml(Fx("sinh", u), du)
                     Case "tanh" : Return Ml(Pw(Fx("cosh", u), Nm(-2)), du)
                     Case "abs" : Return Ml(u, Pw(Fx("abs", u), Nm(-1)), du)
+                    Case "erf" : Return Ml(Nm(2), Pw(Cs("pi"), Qn(-1, 2)), Pw(Cs("e"), Ng(Pw(u, Nm(2)))), du)
+                    Case "erfi" : Return Ml(Nm(2), Pw(Cs("pi"), Qn(-1, 2)), Pw(Cs("e"), Pw(u, Nm(2))), du)
+                    Case "fresnelS" : Return Ml(Fx("sin", Ml(Qn(1, 2), Cs("pi"), Pw(u, Nm(2)))), du)
+                    Case "fresnelC" : Return Ml(Fx("cos", Ml(Qn(1, 2), Cs("pi"), Pw(u, Nm(2)))), du)
+                    Case "Si" : Return Ml(Fx("sin", u), Pw(u, Nm(-1)), du)
+                    Case "Ci" : Return Ml(Fx("cos", u), Pw(u, Nm(-1)), du)
+                    Case "Ei" : Return Ml(Pw(Cs("e"), u), Pw(u, Nm(-1)), du)
+                    Case "li" : Return Ml(Pw(Fx("ln", u), Nm(-1)), du)
                 End Select
                 Throw New FormatException("Fungsi '" & n.Name & "' tidak didukung")
         End Select
@@ -945,6 +1034,14 @@ Public Module MathCore
                     Case "sinh" : Return Math.Sinh(a)
                     Case "cosh" : Return Math.Cosh(a)
                     Case "tanh" : Return Math.Tanh(a)
+                    Case "erf" : Return SpecialFn.Erf(a)
+                    Case "erfi" : Return SpecialFn.Erfi(a)
+                    Case "fresnelS" : Return SpecialFn.FresnelS(a)
+                    Case "fresnelC" : Return SpecialFn.FresnelC(a)
+                    Case "Si" : Return SpecialFn.Si(a)
+                    Case "Ci" : Return SpecialFn.Ci(a)
+                    Case "Ei" : Return SpecialFn.Ei(a)
+                    Case "li" : Return SpecialFn.Li(a)
                 End Select
                 Return Double.NaN
         End Select
@@ -1019,6 +1116,8 @@ Public Module MathCore
             Case "asin" : Return "arcsin"
             Case "acos" : Return "arccos"
             Case "atan" : Return "arctan"
+            Case "fresnelS" : Return "S"
+            Case "fresnelC" : Return "C"
         End Select
         Return name
     End Function
@@ -1121,18 +1220,29 @@ Public Module MathCore
         Return res
     End Function
 
+    Public Function IsConstExpr(ByVal n As Node) As Boolean
+        If n.Kind = NK.Sym Then Return False
+        If n.Args Is Nothing Then Return True
+        For Each a As Node In n.Args
+            If Not IsConstExpr(a) Then Return False
+        Next
+        Return True
+    End Function
+
+    ' urutan penulisan faktor: konstanta, variabel, eksponensial, fungsi, lainnya
     Public Function FactorRank(ByVal f As Node) As Integer
+        If IsConstExpr(f) Then Return 0
         Dim b As Node = f
         If f.Kind = NK.Pow Then b = f.Args(0)
-        If b.Kind = NK.Sym Then Return 0
-        If f.Kind = NK.Pow AndAlso (b.Kind = NK.Cst OrElse b.Kind = NK.Num) Then Return 1
-        If b.Kind = NK.Fn Then Return 2
-        Return 3
+        If b.Kind = NK.Sym Then Return 1
+        If f.Kind = NK.Pow AndAlso (b.Kind = NK.Cst OrElse b.Kind = NK.Num) Then Return 2
+        If b.Kind = NK.Fn Then Return 3
+        Return 4
     End Function
 
     Private Sub SortByRank(ByVal items As List(Of String), ByVal ranks As List(Of Integer))
         Dim res As New List(Of String)
-        For r As Integer = 0 To 3
+        For r As Integer = 0 To 4
             For i As Integer = 0 To items.Count - 1
                 If ranks(i) = r Then res.Add(items(i))
             Next
@@ -1507,6 +1617,12 @@ Public Module LatexOut
                 Return "\" & n.Name & "\left(" & ToLatex(a) & "\right)"
             Case "asin", "acos", "atan"
                 Return "\arc" & n.Name.Substring(1) & "\left(" & ToLatex(a) & "\right)"
+            Case "erf", "erfi", "Si", "Ci", "Ei", "li"
+                Return "\operatorname{" & n.Name & "}\left(" & ToLatex(a) & "\right)"
+            Case "fresnelS"
+                Return "S\left(" & ToLatex(a) & "\right)"
+            Case "fresnelC"
+                Return "C\left(" & ToLatex(a) & "\right)"
         End Select
         Return n.Name & "\left(" & ToLatex(a) & "\right)"
     End Function
@@ -1574,7 +1690,7 @@ Public Module LatexOut
                 sb.Append(cn.ToString(CultureInfo.InvariantCulture))
                 first = False
             End If
-            For r As Integer = 0 To 3
+            For r As Integer = 0 To 4
                 For i As Integer = 0 To numS.Count - 1
                     If numR(i) <> r Then Continue For
                     If Not first Then
@@ -1600,5 +1716,236 @@ Public Module LatexOut
         End If
         If c.Sign < 0 Then res = "-" & res
         Return res
+    End Function
+End Module
+
+
+' ---------------------------------------------------------------------
+'  Fungsi khusus (numerik): erf, erfi, Fresnel S/C, Si, Ci, Ei, li
+' ---------------------------------------------------------------------
+Public Module SpecialFn
+    Private Const EulerG As Double = 0.57721566490153286
+
+    Public Function Erf(ByVal x As Double) As Double
+        If Double.IsNaN(x) Then Return x
+        Dim ax As Double = Math.Abs(x)
+        If ax > 6.0 Then Return Math.Sign(x)
+        If ax < 3.0 Then
+            Dim term As Double = ax
+            Dim sum As Double = ax
+            Dim x2 As Double = ax * ax
+            Dim n As Integer = 0
+            Dim add As Double
+            Do
+                n += 1
+                term = -term * x2 / n
+                add = term / (2 * n + 1)
+                sum += add
+            Loop While Math.Abs(add) > 0.0000000000000001 * Math.Abs(sum) AndAlso n < 300
+            Return Math.Sign(x) * 2.0 / Math.Sqrt(Math.PI) * sum
+        End If
+        Dim t As Double = ax
+        For k As Integer = 80 To 1 Step -1
+            t = ax + (k / 2.0) / t
+        Next
+        Dim erfc As Double = Math.Exp(-ax * ax) / Math.Sqrt(Math.PI) / t
+        Return Math.Sign(x) * (1.0 - erfc)
+    End Function
+
+    Public Function Erfi(ByVal x As Double) As Double
+        If Double.IsNaN(x) Then Return x
+        Dim x2 As Double = x * x
+        Dim term As Double = x
+        Dim sum As Double = x
+        Dim n As Integer = 0
+        Dim add As Double
+        Do
+            n += 1
+            term = term * x2 / n
+            add = term / (2 * n + 1)
+            sum += add
+        Loop While Math.Abs(add) > 0.0000000000000001 * Math.Abs(sum) AndAlso n < 2000
+        Return 2.0 / Math.Sqrt(Math.PI) * sum
+    End Function
+
+    Private Sub FresnelAux(ByVal z As Double, ByRef f As Double, ByRef g As Double)
+        Dim w As Double = Math.PI * z * z
+        Dim w2 As Double = w * w
+        Dim tf As Double = 1.0
+        Dim tg As Double = 1.0
+        Dim sf As Double = 1.0
+        Dim sg As Double = 1.0
+        Dim lastF As Double = 1.0E+300
+        Dim lastG As Double = 1.0E+300
+        For m As Integer = 1 To 30
+            Dim nf As Double = -tf * (4.0 * m - 3.0) * (4.0 * m - 1.0) / w2
+            Dim ng As Double = -tg * (4.0 * m - 1.0) * (4.0 * m + 1.0) / w2
+            If Math.Abs(nf) > lastF OrElse Math.Abs(ng) > lastG Then Exit For
+            tf = nf
+            tg = ng
+            lastF = Math.Abs(nf)
+            lastG = Math.Abs(ng)
+            sf += nf
+            sg += ng
+            If lastF < 0.000000000000001 AndAlso lastG < 0.000000000000001 Then Exit For
+        Next
+        f = sf / (Math.PI * z)
+        g = sg / (Math.PI * Math.PI * z * z * z)
+    End Sub
+
+    Public Function FresnelS(ByVal x As Double) As Double
+        If Double.IsNaN(x) Then Return x
+        Dim z As Double = Math.Abs(x)
+        Dim res As Double
+        If z <= 3.3 Then
+            Dim hp As Double = Math.PI / 2.0
+            Dim z4 As Double = z * z * z * z
+            Dim a As Double = hp * z * z * z
+            Dim sum As Double = a / 3.0
+            For n As Integer = 1 To 200
+                a = -a * hp * hp * z4 / ((2.0 * n) * (2.0 * n + 1.0))
+                Dim add As Double = a / (4.0 * n + 3.0)
+                sum += add
+                If Math.Abs(add) < 0.0000000000000001 AndAlso n > 5 Then Exit For
+            Next
+            res = sum
+        Else
+            Dim f As Double
+            Dim g As Double
+            FresnelAux(z, f, g)
+            Dim arg As Double = Math.PI * z * z / 2.0
+            res = 0.5 - f * Math.Cos(arg) - g * Math.Sin(arg)
+        End If
+        Return Math.Sign(x) * res
+    End Function
+
+    Public Function FresnelC(ByVal x As Double) As Double
+        If Double.IsNaN(x) Then Return x
+        Dim z As Double = Math.Abs(x)
+        Dim res As Double
+        If z <= 3.3 Then
+            Dim hp As Double = Math.PI / 2.0
+            Dim z4 As Double = z * z * z * z
+            Dim b As Double = z
+            Dim sum As Double = z
+            For n As Integer = 1 To 200
+                b = -b * hp * hp * z4 / ((2.0 * n - 1.0) * (2.0 * n))
+                Dim add As Double = b / (4.0 * n + 1.0)
+                sum += add
+                If Math.Abs(add) < 0.0000000000000001 AndAlso n > 5 Then Exit For
+            Next
+            res = sum
+        Else
+            Dim f As Double
+            Dim g As Double
+            FresnelAux(z, f, g)
+            Dim arg As Double = Math.PI * z * z / 2.0
+            res = 0.5 + f * Math.Sin(arg) - g * Math.Cos(arg)
+        End If
+        Return Math.Sign(x) * res
+    End Function
+
+    Private Sub SiCiAux(ByVal x As Double, ByRef f As Double, ByRef g As Double)
+        Dim x2 As Double = x * x
+        Dim tf As Double = 1.0
+        Dim tg As Double = 1.0
+        Dim sf As Double = 1.0
+        Dim sg As Double = 1.0
+        Dim lastF As Double = 1.0E+300
+        Dim lastG As Double = 1.0E+300
+        For m As Integer = 1 To 40
+            Dim nf As Double = -tf * (2 * m - 1) * (2 * m) / x2
+            Dim ng As Double = -tg * (2 * m) * (2 * m + 1) / x2
+            If Math.Abs(nf) > lastF OrElse Math.Abs(ng) > lastG Then Exit For
+            tf = nf
+            tg = ng
+            lastF = Math.Abs(nf)
+            lastG = Math.Abs(ng)
+            sf += nf
+            sg += ng
+            If lastF < 0.000000000000001 AndAlso lastG < 0.000000000000001 Then Exit For
+        Next
+        f = sf / x
+        g = sg / x2
+    End Sub
+
+    Public Function Si(ByVal x As Double) As Double
+        If Double.IsNaN(x) Then Return x
+        Dim ax As Double = Math.Abs(x)
+        Dim res As Double
+        If ax <= 20.0 Then
+            Dim term As Double = ax
+            Dim sum As Double = ax
+            Dim x2 As Double = ax * ax
+            For n As Integer = 1 To 300
+                term = -term * x2 / ((2.0 * n) * (2.0 * n + 1.0))
+                Dim add As Double = term / (2.0 * n + 1.0)
+                sum += add
+                If Math.Abs(add) < 0.0000000000000001 AndAlso n > 5 Then Exit For
+            Next
+            res = sum
+        Else
+            Dim f As Double
+            Dim g As Double
+            SiCiAux(ax, f, g)
+            res = Math.PI / 2.0 - f * Math.Cos(ax) - g * Math.Sin(ax)
+        End If
+        Return Math.Sign(x) * res
+    End Function
+
+    Public Function Ci(ByVal x As Double) As Double
+        If Double.IsNaN(x) OrElse x <= 0.0 Then Return Double.NaN
+        If x <= 20.0 Then
+            Dim term As Double = 1.0
+            Dim sum As Double = 0.0
+            Dim x2 As Double = x * x
+            For n As Integer = 1 To 300
+                term = -term * x2 / ((2.0 * n - 1.0) * (2.0 * n))
+                Dim add As Double = term / (2.0 * n)
+                sum += add
+                If Math.Abs(add) < 0.0000000000000001 AndAlso n > 5 Then Exit For
+            Next
+            Return EulerG + Math.Log(x) + sum
+        End If
+        Dim f As Double
+        Dim g As Double
+        SiCiAux(x, f, g)
+        Return f * Math.Sin(x) - g * Math.Cos(x)
+    End Function
+
+    Public Function Ei(ByVal x As Double) As Double
+        If Double.IsNaN(x) OrElse x = 0.0 Then Return Double.NaN
+        If x > 700.0 Then Return Double.PositiveInfinity
+        If x > 0.0 OrElse x >= -1.0 Then
+            Dim term As Double = 1.0
+            Dim sum As Double = 0.0
+            For n As Integer = 1 To 2000
+                term = term * x / n
+                Dim add As Double = term / n
+                sum += add
+                If Math.Abs(add) < 0.0000000000000001 * Math.Abs(sum) AndAlso n > 5 Then Exit For
+            Next
+            Return EulerG + Math.Log(Math.Abs(x)) + sum
+        End If
+        Dim y As Double = -x
+        Dim b As Double = y + 1.0
+        Dim c As Double = 1.0E+300
+        Dim d As Double = 1.0 / b
+        Dim h As Double = d
+        For i As Integer = 1 To 300
+            Dim a As Double = -1.0 * i * i
+            b += 2.0
+            d = 1.0 / (a * d + b)
+            c = b + a / c
+            Dim del As Double = c * d
+            h *= del
+            If Math.Abs(del - 1.0) < 0.000000000000001 Then Exit For
+        Next
+        Return -h * Math.Exp(-y)
+    End Function
+
+    Public Function Li(ByVal x As Double) As Double
+        If Double.IsNaN(x) OrElse x <= 0.0 OrElse x = 1.0 Then Return Double.NaN
+        Return Ei(Math.Log(x))
     End Function
 End Module

@@ -286,7 +286,7 @@ Public NotInheritable Class MathLayout
         End Select
         Dim nm As String = FnDisp(n.Name)
         Dim style As Integer = 0
-        If nm.Length = 1 OrElse n.Name = "Q'" Then style = 1
+        If (nm.Length = 1 AndAlso Not n.Name.StartsWith("fresnel", StringComparison.Ordinal)) OrElse n.Name = "Q'" Then style = 1
         Dim nameBox As MBox = Txt(nm, sz, style)
         If expo IsNot Nothing Then nameBox = Sup(nameBox, expo, sz)
         Dim items As New List(Of MBox)
@@ -417,7 +417,7 @@ Public NotInheritable Class MathLayout
             End If
         Next
         Dim ordered As New List(Of Node)
-        For r As Integer = 0 To 3
+        For r As Integer = 0 To 4
             For Each f As Node In numN
                 If FactorRank(f) = r Then ordered.Add(f)
             Next

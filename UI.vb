@@ -334,7 +334,7 @@ Public NotInheritable Class MainForm
         cmbEx.Location = New Point(108, 89)
         cmbEx.Size = New Size(250, 28)
         cmbEx.DropDownStyle = ComboBoxStyle.DropDownList
-        cmbEx.Items.AddRange(New Object() {"3*x^2 + 2*x", "(2*x+1)^5", "x*sqrt(x+1)", "x*e^x", "x^2*sin(x)", "x*cos(2*x)", "ln(x)", "atan(x)", "e^x*sin(x)", "x*e^(x^2)", "x/(x^2+1)", "sin(x)^3", "sin(x)^2*cos(x)^2", "tan(x)^2", "1/(x^2-1)", "1/(x^2+x+1)", "(x^3+1)/(x^2-1)", "(x+3)/(x^2-x-2)", "1/(x*(x+1)*(x+2))", "1/sqrt(4-x^2)", "ln(x)/x"})
+        cmbEx.Items.AddRange(New Object() {"3*x^2 + 2*x", "(2*x+1)^5", "x*sqrt(x+1)", "x*e^x", "x^2*sin(x)", "x*cos(2*x)", "ln(x)", "atan(x)", "e^x*sin(x)", "x*e^(x^2)", "x/(x^2+1)", "sin(x)^3", "sin(x)^2*cos(x)^2", "tan(x)^2", "1/(x^2-1)", "1/(x^2+x+1)", "(x^3+1)/(x^2-1)", "(x+3)/(x^2-x-2)", "1/(x*(x+1)*(x+2))", "1/sqrt(4-x^2)", "ln(x)/x", "sqrt(1-x^2)", "sqrt(x^2+1)", "1/(x^2*sqrt(x^2-1))", "1/(x^2+1)^2", "1/((x-1)*(x^2+1)^2)", "e^(-x^2)", "sin(x^2)", "sin(x)/x", "e^x/x", "1/ln(x)"})
         pnlTop.Controls.Add(cmbEx)
 
         btnLatex.Text = "Salin LaTeX"
