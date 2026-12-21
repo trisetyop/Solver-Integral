@@ -1,4 +1,4 @@
-Option Explicit On
+﻿Option Explicit On
 Option Strict On
 Option Infer On
 
@@ -9,6 +9,9 @@ Imports System.Drawing
 Imports System.Drawing.Drawing2D
 Imports System.Drawing.Text
 Imports System.Windows.Forms
+
+<Assembly: System.Reflection.AssemblyTitle("Solver Integral")>
+<Assembly: System.Reflection.AssemblyCopyright("Copyright (c) 2026 Tri Setyo Pamungkas, S.Farm")>
 
 ' =====================================================================
 '  Tampilan WinForms: rumus dirender sendiri (GDI+) seperti typeset LaTeX
@@ -173,13 +176,13 @@ Public NotInheritable Class MathView
 
     Public Shared Function RoleColor(ByVal role As Integer) As Color
         Select Case role
-            Case 1 : Return Color.FromArgb(0, 70, 160)
-            Case 2 : Return Color.FromArgb(190, 30, 30)
-            Case 3 : Return Color.FromArgb(20, 110, 40)
-            Case 4 : Return Color.FromArgb(135, 135, 135)
-            Case 5 : Return Color.FromArgb(228, 245, 232)
+            Case 1 : Return Color.FromArgb(67, 56, 202)
+            Case 2 : Return Color.FromArgb(200, 36, 60)
+            Case 3 : Return Color.FromArgb(79, 70, 229)
+            Case 4 : Return Color.FromArgb(148, 156, 176)
+            Case 5 : Return Color.FromArgb(238, 242, 255)
         End Select
-        Return Color.FromArgb(22, 22, 22)
+        Return Color.FromArgb(30, 34, 51)
     End Function
 
     Public Shared Sub DrawPrims(ByVal g As Graphics, ByVal list As List(Of Prim), ByVal meas As GdiMeasure)
@@ -250,122 +253,134 @@ Public NotInheritable Class MainForm
     Private lastReport As Report
     Private baseZoom As Single = 1.0F
 
+    Private Const Author As String = "Tri Setyo Pamungkas, S.Farm"
+    Private Shared ReadOnly Accent As Color = Color.FromArgb(79, 70, 229)
+    Private Shared ReadOnly Ink As Color = Color.FromArgb(30, 34, 51)
+    Private Shared ReadOnly Muted As Color = Color.FromArgb(105, 112, 134)
+    Private Shared ReadOnly Page As Color = Color.FromArgb(242, 244, 250)
+
+    Private Function Lbl(ByVal p As Control, ByVal t As String, ByVal x As Integer, ByVal y As Integer) As Label
+        Dim l As New Label()
+        l.Text = t
+        l.AutoSize = True
+        l.ForeColor = Muted
+        l.BackColor = Color.Transparent
+        l.Location = New Point(x, y)
+        p.Controls.Add(l)
+        Return l
+    End Function
+
+    Private Sub Put(ByVal p As Control, ByVal c As Control, ByVal x As Integer, ByVal y As Integer, ByVal w As Integer, ByVal h As Integer)
+        c.SetBounds(x, y, w, h)
+        p.Controls.Add(c)
+    End Sub
+
     Public Sub New()
+        Me.SuspendLayout()
         Me.AutoScaleDimensions = New SizeF(96.0F, 96.0F)
         Me.AutoScaleMode = AutoScaleMode.Dpi
-        Me.Text = "Solver Integral Langkah demi Langkah"
-        Me.ClientSize = New Size(1020, 740)
-        Me.MinimumSize = New Size(760, 480)
+        Me.Text = "Solver Integral " & ChrW(&H2014) & " " & Author
+        Me.ClientSize = New Size(1060, 780)
+        Me.MinimumSize = New Size(880, 600)
         Me.StartPosition = FormStartPosition.CenterScreen
         Me.Font = New Font("Segoe UI", 10.0F)
-        Me.BackColor = Color.FromArgb(246, 247, 249)
+        Me.BackColor = Page
         Try
             Dim appIcon As Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath)
             If appIcon IsNot Nothing Then Me.Icon = appIcon
         Catch ex As Exception
         End Try
 
-        Dim pnlTop As New Panel()
-        pnlTop.Dock = DockStyle.Top
-        pnlTop.Height = 138
-        pnlTop.BackColor = Color.FromArgb(246, 247, 249)
+        Dim header As New Panel()
+        header.Dock = DockStyle.Top
+        header.Height = 76
+        header.BackColor = Accent
+        Dim title As Label = Lbl(header, "" & ChrW(&H222B) & "  Solver Integral", 20, 8)
+        title.Font = New Font("Segoe UI", 17.0F, FontStyle.Bold)
+        title.ForeColor = Color.White
+        Lbl(header, "Penyelesaian langkah demi langkah", 24, 46).ForeColor = Color.FromArgb(214, 216, 255)
+        Dim credit As New Label()
+        credit.Text = "Dikembangkan oleh" & vbLf & Author
+        credit.TextAlign = ContentAlignment.MiddleRight
+        credit.ForeColor = Color.White
+        credit.Dock = DockStyle.Right
+        credit.Width = 300
+        credit.Padding = New Padding(0, 0, 20, 0)
+        header.Controls.Add(credit)
 
-        Dim l1 As New Label()
-        l1.Text = "f(x) ="
-        l1.AutoSize = True
-        l1.Location = New Point(12, 17)
-        pnlTop.Controls.Add(l1)
+        Dim host As New Panel()
+        host.Dock = DockStyle.Top
+        host.Size = New Size(1060, 196)
+        host.Padding = New Padding(16, 14, 16, 10)
+        Dim card As New Panel()
+        card.Dock = DockStyle.Fill
+        card.Size = New Size(1028, 172)
+        card.BackColor = Color.White
+        host.Controls.Add(card)
 
-        txtF.Location = New Point(72, 12)
-        txtF.Size = New Size(740, 30)
-        txtF.Font = New Font("Consolas", 12.0F)
-        txtF.Anchor = AnchorStyles.Top Or AnchorStyles.Left Or AnchorStyles.Right
+        Lbl(card, "Fungsi f(x)", 16, 10)
+        txtF.Font = New Font("Consolas", 14.0F)
+        txtF.BorderStyle = BorderStyle.FixedSingle
         txtF.Text = "x^2*e^x"
-        pnlTop.Controls.Add(txtF)
-
-        btnSolve.Text = "Selesaikan"
-        btnSolve.Location = New Point(824, 10)
-        btnSolve.Size = New Size(100, 32)
+        Put(card, txtF, 18, 34, 750, 30)
+        txtF.Anchor = AnchorStyles.Top Or AnchorStyles.Left Or AnchorStyles.Right
+        Style(btnSolve, "Selesaikan", True)
+        Put(card, btnSolve, 780, 32, 130, 34)
         btnSolve.Anchor = AnchorStyles.Top Or AnchorStyles.Right
-        btnSolve.BackColor = Color.FromArgb(0, 90, 170)
-        btnSolve.ForeColor = Color.White
-        btnSolve.FlatStyle = FlatStyle.Flat
-        pnlTop.Controls.Add(btnSolve)
-
-        btnClear.Text = "Bersihkan"
-        btnClear.Location = New Point(930, 10)
-        btnClear.Size = New Size(80, 32)
+        Style(btnClear, "Bersihkan", False)
+        Put(card, btnClear, 918, 32, 94, 34)
         btnClear.Anchor = AnchorStyles.Top Or AnchorStyles.Right
-        pnlTop.Controls.Add(btnClear)
 
-        Dim l2 As New Label()
-        l2.Text = "Batas bawah:"
-        l2.AutoSize = True
-        l2.Location = New Point(12, 55)
-        pnlTop.Controls.Add(l2)
-
-        txtLo.Location = New Point(108, 51)
-        txtLo.Size = New Size(90, 28)
-        pnlTop.Controls.Add(txtLo)
-
-        Dim l3 As New Label()
-        l3.Text = "Batas atas:"
-        l3.AutoSize = True
-        l3.Location = New Point(214, 55)
-        pnlTop.Controls.Add(l3)
-
-        txtHi.Location = New Point(298, 51)
-        txtHi.Size = New Size(90, 28)
-        pnlTop.Controls.Add(txtHi)
-
-        Dim l4 As New Label()
-        l4.Text = "(kosongkan kedua batas untuk integral tak tentu; boleh pi, e, 1/2, dst.)"
-        l4.AutoSize = True
-        l4.ForeColor = Color.DimGray
-        l4.Location = New Point(404, 55)
-        pnlTop.Controls.Add(l4)
-
-        Dim l5 As New Label()
-        l5.Text = "Contoh:"
-        l5.AutoSize = True
-        l5.Location = New Point(12, 93)
-        pnlTop.Controls.Add(l5)
-
-        cmbEx.Location = New Point(108, 89)
-        cmbEx.Size = New Size(250, 28)
+        Lbl(card, "Batas bawah", 16, 84)
+        Put(card, txtLo, 112, 81, 90, 28)
+        Lbl(card, "Batas atas", 220, 84)
+        Put(card, txtHi, 302, 81, 90, 28)
+        txtLo.BorderStyle = BorderStyle.FixedSingle
+        txtHi.BorderStyle = BorderStyle.FixedSingle
+        Lbl(card, "Contoh soal", 420, 84)
         cmbEx.DropDownStyle = ComboBoxStyle.DropDownList
+        cmbEx.FlatStyle = FlatStyle.Flat
+        cmbEx.BackColor = Page
         cmbEx.Items.AddRange(New Object() {"3*x^2 + 2*x", "(2*x+1)^5", "x*sqrt(x+1)", "x*e^x", "x^2*sin(x)", "x*cos(2*x)", "ln(x)", "atan(x)", "e^x*sin(x)", "x*e^(x^2)", "x/(x^2+1)", "sin(x)^3", "sin(x)^2*cos(x)^2", "tan(x)^2", "1/(x^2-1)", "1/(x^2+x+1)", "(x^3+1)/(x^2-1)", "(x+3)/(x^2-x-2)", "1/(x*(x+1)*(x+2))", "1/sqrt(4-x^2)", "ln(x)/x", "sqrt(1-x^2)", "sqrt(x^2+1)", "1/(x^2*sqrt(x^2-1))", "1/(x^2+1)^2", "1/((x-1)*(x^2+1)^2)", "e^(-x^2)", "sin(x^2)", "sin(x)/x", "e^x/x", "1/ln(x)"})
-        pnlTop.Controls.Add(cmbEx)
+        Put(card, cmbEx, 516, 81, 250, 28)
 
-        btnLatex.Text = "Salin LaTeX"
-        btnLatex.Location = New Point(372, 87)
-        btnLatex.Size = New Size(104, 32)
-        pnlTop.Controls.Add(btnLatex)
+        Style(btnLatex, "Salin LaTeX", False)
+        Put(card, btnLatex, 16, 124, 112, 32)
+        Style(btnText, "Salin teks", False)
+        Put(card, btnText, 136, 124, 100, 32)
+        Style(btnPng, "Simpan PNG", False)
+        Put(card, btnPng, 244, 124, 112, 32)
+        Style(btnZoomOut, "A" & ChrW(&H2212) & "", False)
+        Put(card, btnZoomOut, 372, 124, 46, 32)
+        Style(btnZoomIn, "A+", False)
+        Put(card, btnZoomIn, 424, 124, 46, 32)
+        Lbl(card, "Kosongkan kedua batas untuk integral tak tentu", 486, 130)
 
-        btnText.Text = "Salin teks"
-        btnText.Location = New Point(482, 87)
-        btnText.Size = New Size(94, 32)
-        pnlTop.Controls.Add(btnText)
-
-        btnPng.Text = "Simpan PNG"
-        btnPng.Location = New Point(582, 87)
-        btnPng.Size = New Size(104, 32)
-        pnlTop.Controls.Add(btnPng)
-
-        btnZoomOut.Text = "A-"
-        btnZoomOut.Location = New Point(700, 87)
-        btnZoomOut.Size = New Size(44, 32)
-        pnlTop.Controls.Add(btnZoomOut)
-
-        btnZoomIn.Text = "A+"
-        btnZoomIn.Location = New Point(748, 87)
-        btnZoomIn.Size = New Size(44, 32)
-        pnlTop.Controls.Add(btnZoomIn)
-
+        Dim body As New Panel()
+        body.Dock = DockStyle.Fill
+        body.Padding = New Padding(16, 0, 16, 0)
         view.Dock = DockStyle.Fill
-        Me.Controls.Add(view)
-        Me.Controls.Add(pnlTop)
-        view.BringToFront()
+        body.Controls.Add(view)
+
+        Dim footer As New Panel()
+        footer.Dock = DockStyle.Bottom
+        footer.Height = 32
+        Lbl(footer, "" & ChrW(&HA9) & " 2026 " & Author, 16, 6)
+        Dim lic As New LinkLabel()
+        lic.Text = "Lisensi MIT"
+        lic.LinkColor = Accent
+        lic.TextAlign = ContentAlignment.MiddleRight
+        lic.Dock = DockStyle.Right
+        lic.Width = 130
+        lic.Padding = New Padding(0, 0, 16, 0)
+        AddHandler lic.LinkClicked, Sub(sender, e) MessageBox.Show(Me, LicenseText(), "Lisensi MIT", MessageBoxButtons.OK, MessageBoxIcon.Information)
+        footer.Controls.Add(lic)
+
+        ' urutan penambahan menentukan urutan docking (yang terakhir diproses lebih dulu)
+        Me.Controls.Add(body)
+        Me.Controls.Add(host)
+        Me.Controls.Add(header)
+        Me.Controls.Add(footer)
 
         Me.AcceptButton = btnSolve
         AddHandler btnSolve.Click, AddressOf DoSolve
@@ -378,12 +393,63 @@ Public NotInheritable Class MainForm
         AddHandler btnZoomOut.Click, AddressOf DoZoomOut
         AddHandler Me.MouseWheel, AddressOf DoWheel
 
+        Me.ResumeLayout(False)
+        Me.PerformLayout()
+
         Using g As Graphics = Me.CreateGraphics()
             baseZoom = g.DpiX / 96.0F
         End Using
         view.Zoom = baseZoom
         ShowHelp()
     End Sub
+
+    Private Sub Style(ByVal b As Button, ByVal t As String, ByVal primary As Boolean)
+        b.Text = t
+        b.Cursor = Cursors.Hand
+        b.FlatStyle = FlatStyle.Flat
+        b.FlatAppearance.BorderSize = 0
+        b.BackColor = If(primary, Accent, Color.FromArgb(238, 242, 255))
+        b.ForeColor = If(primary, Color.White, Ink)
+        b.FlatAppearance.MouseOverBackColor = If(primary, Color.FromArgb(67, 56, 202), Color.FromArgb(224, 231, 255))
+        AddHandler b.Resize, AddressOf RoundCorners
+    End Sub
+
+    Private Sub RoundCorners(ByVal sender As Object, ByVal e As EventArgs)
+        Dim b As Control = DirectCast(sender, Control)
+        Dim d As Integer = Math.Max(2, b.Height \ 3)
+        Using p As New GraphicsPath()
+            p.AddArc(0, 0, d, d, 180, 90)
+            p.AddArc(b.Width - d, 0, d, d, 270, 90)
+            p.AddArc(b.Width - d, b.Height - d, d, d, 0, 90)
+            p.AddArc(0, b.Height - d, d, d, 90, 90)
+            p.CloseFigure()
+            b.Region = New Region(p)
+        End Using
+    End Sub
+
+    Private Shared Function LicenseText() As String
+        Return "MIT License" & vbCrLf & _
+            "" & vbCrLf & _
+            "Copyright (c) 2026 Tri Setyo Pamungkas, S.Farm" & vbCrLf & _
+            "" & vbCrLf & _
+            "Permission is hereby granted, free of charge, to any person obtaining a copy" & vbCrLf & _
+            "of this software and associated documentation files (the ""Software""), to deal" & vbCrLf & _
+            "in the Software without restriction, including without limitation the rights" & vbCrLf & _
+            "to use, copy, modify, merge, publish, distribute, sublicense, and/or sell" & vbCrLf & _
+            "copies of the Software, and to permit persons to whom the Software is" & vbCrLf & _
+            "furnished to do so, subject to the following conditions:" & vbCrLf & _
+            "" & vbCrLf & _
+            "The above copyright notice and this permission notice shall be included in all" & vbCrLf & _
+            "copies or substantial portions of the Software." & vbCrLf & _
+            "" & vbCrLf & _
+            "THE SOFTWARE IS PROVIDED ""AS IS"", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR" & vbCrLf & _
+            "IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY," & vbCrLf & _
+            "FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE" & vbCrLf & _
+            "AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER" & vbCrLf & _
+            "LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM," & vbCrLf & _
+            "OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE" & vbCrLf & _
+            "SOFTWARE."
+    End Function
 
     Private Sub ShowHelp()
         Dim bag As New TokenBag()

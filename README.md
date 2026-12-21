@@ -1,4 +1,4 @@
-<p align="center">
+﻿<p align="center">
   <img src="showcase/app-icon.png" alt="Icon Solver Integral" width="112" />
 </p>
 
@@ -218,3 +218,9 @@ Semua hasil dan gambar di bawah ini dihasilkan **langsung oleh mesin `IntegralEn
 | 7 | `sqrt(x^2+1)` | Tak tentu | `x·sqrt(x^2+1)/2 + ln\|x+sqrt(x^2+1)\|/2 + C` | — | Cocok (12 titik) |
 | 8 | `1/(x^2+1)^2` | Tak tentu | `x/(2(x^2+1)) + arctan(x)/2 + C` | — | Cocok (12 titik) |
 | 9 | `e^(-x^2)` | `[0, 1]` | `sqrt(pi)·erf(1)/2` | `0.7468241328` | Cocok |
+
+---
+
+## Lisensi
+
+Dirilis di bawah [Lisensi MIT](LICENSE). Hak cipta (c) 2026 Tri Setyo Pamungkas, S.Farm.
