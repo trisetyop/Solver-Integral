@@ -27,4 +27,6 @@ Metode     : linearitas, faktor konstanta, rumus dasar, substitusi (termasuk lin
              cos(a x^n), e^(a x^n) dan x^m dikali bentuk itu (mis. sin(x^3), e^(-x^3)).
 Keamanan   : setiap hasil diuji dengan turunan numerik; integral tentu dicek dengan
              aturan Simpson. Peringatan merah muncul bila ada ketidakcocokan.
-Batasan    : fungsi non-elementer di luar daftar (mis. x^x, sin(x^3+x)) -> program menyatakan GAGAL.
+Cadangan   : bila tak ada bentuk tertutup (mis. sin(x^3+x), x^x, sqrt(1+x^3)) program memberi deret
+             Maclaurin dan, jika batas diisi, nilai numerik (kuadratur Gauss-Kronrod adaptif).
+Batasan    : tanpa batas dan tanpa deret (mis. integran tak analitik di x = 0) -> GAGAL.

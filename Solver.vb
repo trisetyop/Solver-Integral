@@ -1791,6 +1791,166 @@ Public Module IntegralEngine
         Return False
     End Function
 
+    ' ------------------------------------------------------------ cadangan: deret dan numerik
+    Private Function SerTerms(ByVal c() As Rat, ByVal x As Node, ByVal shift As Integer, ByVal maxTerms As Integer) As List(Of Node)
+        Dim res As New List(Of Node)
+        For k As Integer = 0 To c.Length - 1
+            If c(k).IsZero Then Continue For
+            Dim coef As Rat = c(k)
+            If shift = 1 Then coef = coef / New Rat(k + 1, 1)
+            res.Add(Ml(NmR(coef), Pw(x, Nm(k + shift))))
+            If res.Count >= maxTerms Then Exit For
+        Next
+        Return res
+    End Function
+
+    Private Function SerText(ByVal bag As TokenBag, ByVal terms As List(Of Node)) As String
+        Dim sb As New System.Text.StringBuilder()
+        For i As Integer = 0 To terms.Count - 1
+            Dim t As Node = terms(i)
+            If i = 0 Then
+                sb.Append(bag.Add(t))
+            ElseIf LeadNeg(t) Then
+                sb.Append(" - ").Append(bag.Add(Ng(t)))
+            Else
+                sb.Append(" + ").Append(bag.Add(t))
+            End If
+        Next
+        sb.Append(" + " & ChrW(&H2026))
+        Return sb.ToString()
+    End Function
+
+    Private Function XxPartial(ByVal x As Node, ByVal kk As Integer, ByVal j As Integer) As Node
+        ' integral x^k ln^j x dx
+        Dim lnx As Node = Fx("ln", x)
+        If j = 0 Then Return Ml(Pw(x, Nm(kk + 1)), Qn(1, kk + 1))
+        Return Ad(Ml(Pw(x, Nm(kk + 1)), Pw(lnx, Nm(j)), Qn(1, kk + 1)), Ml(Qn(-j, kk + 1), XxPartial(x, kk, j - 1)))
+    End Function
+
+    Private Function FallbackReport(ByVal rp As Report, ByVal bag As TokenBag, ByVal fx0 As Node, ByVal v As String, ByVal hasLo As Boolean, ByVal loN As Node, ByVal hiN As Node) As Boolean
+        Dim x As Node = Sy(v)
+        Dim produced As Boolean = False
+        Dim isXx As Boolean = (fx0.Key = Pw(x, x).Key)
+        Dim coeffs() As Rat = Nothing
+        If Not isXx Then
+            For Each nt As Integer In New Integer() {12, 9, 7}
+                coeffs = MaclaurinCoeffs(fx0, v, nt)
+                If coeffs IsNot Nothing Then Exit For
+            Next
+        End If
+        If Not isXx AndAlso coeffs Is Nothing AndAlso Not hasLo Then Return False
+
+        AddLn(rp, bag, LK.Plain, 0, "Catatan: integral ini tidak memiliki antiturunan elementer maupun fungsi khusus baku yang didukung. Berikut representasi deret dan/atau nilai numeriknya.")
+        AddLn(rp, bag, LK.Blank, 0, "")
+
+        If isXx Then
+            AddLn(rp, bag, LK.Heading, 0, "DERET (x^x tidak punya bentuk tertutup)")
+            AddLn(rp, bag, LK.Plain, 0, "Tulis " & bag.Add(fx0) & " = " & bag.Add(Pw(Cs("e"), Ml(x, Fx("ln", x)))) & ", lalu gunakan deret eksponen " & bag.Add(Pw(Cs("e"), Sy("t"))) & " = 1 + t + t^2/2! + ... dengan t = " & bag.Add(Ml(x, Fx("ln", x))))
+            Dim ser As New List(Of Node)
+            Dim integ As New List(Of Node)
+            Dim fact As Long = 1
+            For k As Integer = 0 To 3
+                If k > 0 Then fact *= k
+                ser.Add(Ml(Qn(1, fact), Pw(x, Nm(k)), Pw(Fx("ln", x), Nm(k))))
+                Dim grp As Node = Expand(Ml(Qn(1, fact), XxPartial(x, k, k)))
+                If grp.Kind = NK.Add Then
+                    For Each t As Node In OrderedTerms(grp)
+                        integ.Add(t)
+                    Next
+                Else
+                    integ.Add(grp)
+                End If
+            Next
+            AddLn(rp, bag, LK.Plain, 0, "Deret integran: " & bag.Add(fx0) & " = " & SerText(bag, ser))
+            AddLn(rp, bag, LK.Plain, 0, "Suku " & bag.Add(Ml(Pw(x, Sy("k")), Pw(Fx("ln", x), Sy("k")))) & " diintegralkan dengan integral parsial berulang: " & bag.Add(IntN(Ml(Pw(x, Sy("k")), Pw(Fx("ln", x), Sy("j"))), v)) & " = " & bag.Add(Ad(Ml(Pw(x, Ad(Sy("k"), Nm(1))), Pw(Fx("ln", x), Sy("j")), Pw(Ad(Sy("k"), Nm(1)), Nm(-1))), Ng(Ml(Sy("j"), Pw(Ad(Sy("k"), Nm(1)), Nm(-1)), IntN(Ml(Pw(x, Sy("k")), Pw(Fx("ln", x), Ad(Sy("j"), Nm(-1)))), v))))))
+            AddLn(rp, bag, LK.Result, 0, bag.Add(IntN(fx0, v)) & " = " & SerText(bag, integ) & " + " & bag.Add(Sy("C")))
+            rp.Solved = True
+            rp.ResultPlain = "integral x^x dx = deret di atas + C"
+            Dim lx As New System.Text.StringBuilder("\int x^{x}\,dx = ")
+            For i As Integer = 0 To Math.Min(integ.Count, 6) - 1
+                If i = 0 Then
+                    lx.Append(ToLatex(integ(i)))
+                ElseIf LeadNeg(integ(i)) Then
+                    lx.Append(" - ").Append(ToLatex(Ng(integ(i))))
+                Else
+                    lx.Append(" + ").Append(ToLatex(integ(i)))
+                End If
+            Next
+            lx.Append(" + \cdots + C")
+            rp.ResultLatex = lx.ToString()
+            produced = True
+            If hasLo AndAlso loN.Kind = NK.Num AndAlso loN.Val.IsZero AndAlso hiN.Kind = NK.Num AndAlso hiN.Val.IsOne Then
+                AddLn(rp, bag, LK.Plain, 0, "Untuk batas 0 sampai 1 berlaku identitas ""sophomore's dream"": " & bag.Add(IntD(fx0, v, loN, hiN)) & " = jumlah n = 1, 2, 3, ... dari (-1)^(n+1) / n^n = " & bag.Add(Nm(1)) & " - " & bag.Add(Qn(1, 4)) & " + " & bag.Add(Qn(1, 27)) & " - " & bag.Add(Qn(1, 256)) & " + " & ChrW(&H2026))
+            End If
+        ElseIf coeffs IsNot Nothing Then
+            Dim sT As List(Of Node) = SerTerms(coeffs, x, 0, 6)
+            Dim iT As List(Of Node) = SerTerms(coeffs, x, 1, 6)
+            If sT.Count = 0 Then Return False
+            AddLn(rp, bag, LK.Heading, 0, "DERET MACLAURIN (di sekitar x = 0)")
+            AddLn(rp, bag, LK.Plain, 0, "Deret integran: " & bag.Add(fx0) & " = " & SerText(bag, sT))
+            AddLn(rp, bag, LK.Plain, 0, "Integralkan suku demi suku (" & bag.Add(IntN(Pw(x, Sy("k")), v)) & " = " & bag.Add(Dv(Pw(x, Ad(Sy("k"), Nm(1))), Ad(Sy("k"), Nm(1)))) & "):")
+            AddLn(rp, bag, LK.Result, 0, bag.Add(IntN(fx0, v)) & " = " & SerText(bag, iT) & " + " & bag.Add(Sy("C")))
+            rp.Solved = True
+            rp.ResultPlain = "integral f dx = deret di atas + C"
+            Dim lt As New System.Text.StringBuilder("\int " & ToLatex(fx0) & "\,dx = ")
+            For i As Integer = 0 To iT.Count - 1
+                If i = 0 Then
+                    lt.Append(ToLatex(iT(i)))
+                ElseIf LeadNeg(iT(i)) Then
+                    lt.Append(" - ").Append(ToLatex(Ng(iT(i))))
+                Else
+                    lt.Append(" + ").Append(ToLatex(iT(i)))
+                End If
+            Next
+            lt.Append(" + \cdots + C")
+            rp.ResultLatex = lt.ToString()
+            produced = True
+            Dim vals As New Dictionary(Of String, Double)
+            vals(v) = 0.15
+            Dim fv As Double = EvalNode(fx0, vals)
+            Dim sv As Double = SeriesValue(coeffs, 0.15)
+            If Not Double.IsNaN(fv) AndAlso Math.Abs(fv - sv) <= 0.00001 * Math.Max(1.0, Math.Abs(fv)) Then
+                AddLn(rp, bag, LK.Plain, 0, "Verifikasi: jumlah deret di x = 0.15 sama dengan nilai fungsi (" & NumFmt(fv) & ").")
+            Else
+                AddLn(rp, bag, LK.Warn, 0, "PERINGATAN: deret tidak cocok dengan fungsi di x = 0.15 (deret hanya berlaku dekat x = 0).")
+            End If
+            AddLn(rp, bag, LK.Plain, 0, "Catatan: deret hanya perkiraan di sekitar x = 0 (radius konvergensi terbatas bila fungsi punya titik singular); untuk nilai pada interval tertentu gunakan integral tentu di bawah.")
+        End If
+
+        If hasLo Then
+            AddLn(rp, bag, LK.Blank, 0, "")
+            AddLn(rp, bag, LK.Heading, 0, "INTEGRAL TENTU (numerik)")
+            Dim empty As New Dictionary(Of String, Double)
+            Dim a As Double = EvalNode(loN, empty)
+            Dim b As Double = EvalNode(hiN, empty)
+            If Double.IsNaN(a) OrElse Double.IsNaN(b) Then
+                AddLn(rp, bag, LK.Warn, 0, "GAGAL: batas integral tidak dapat dihitung.")
+                Return produced
+            End If
+            Dim vals2 As New Dictionary(Of String, Double)
+            Dim fn As Func(Of Double, Double) = Function(t As Double) As Double
+                                                    vals2(v) = t
+                                                    Return EvalNode(fx0, vals2)
+                                                End Function
+            Dim errEst As Double = 0
+            Dim ok As Boolean = False
+            Dim val As Double = Integrate(fn, a, b, errEst, ok)
+            If Not ok OrElse Double.IsNaN(val) Then
+                AddLn(rp, bag, LK.Warn, 0, "PERINGATAN: integran tak terdefinisi/tak terbatas di dalam interval atau integralnya tidak konvergen, sehingga nilai numerik tidak dapat diberikan.")
+            Else
+                AddLn(rp, bag, LK.Plain, 0, "Metode: kuadratur Gauss-Kronrod adaptif (15 titik), perkiraan galat " & errEst.ToString("0.0E+0", CultureInfo.InvariantCulture) & ".")
+                AddLn(rp, bag, LK.Result, 0, bag.Add(IntD(fx0, v, loN, hiN)) & " " & ChrW(&H2248) & " " & val.ToString("0.##########", CultureInfo.InvariantCulture))
+                rp.Solved = True
+                rp.ResultPlain = Fmt(IntD(fx0, v, loN, hiN)) & " ~ " & val.ToString("0.##########", CultureInfo.InvariantCulture)
+                rp.ResultLatex = "\int_{" & ToLatex(loN) & "}^{" & ToLatex(hiN) & "} " & ToLatex(fx0) & "\,dx \approx " & val.ToString("0.##########", CultureInfo.InvariantCulture)
+                produced = True
+            End If
+        ElseIf Not produced Then
+            Return False
+        End If
+        Return produced
+    End Function
+
     Private Sub AddLn(ByVal rp As Report, ByVal bag As TokenBag, ByVal kind As LK, ByVal level As Integer, ByVal text As String)
         rp.Lines.Add(New RLine(kind, level, bag.Split(text)))
     End Sub
@@ -1864,10 +2024,11 @@ Public Module IntegralEngine
         End Try
 
         If anti Is Nothing Then
+            If FallbackReport(rp, bag, fx0, v, hasLo, loN, hiN) Then Return rp
             If failMsg Is Nothing Then failMsg = "tidak ditemukan metode yang cocok (bisa jadi integral ini tidak memiliki bentuk elementer)."
             AddLn(rp, bag, LK.Warn, 0, "GAGAL: " & failMsg)
             AddLn(rp, bag, LK.Plain, 0, "Metode yang tersedia: linearitas, rumus dasar, substitusi, substitusi trigonometri, parsial (LIATE, termasuk siklik), pangkat sin/cos, pecahan parsial (termasuk kuadrat berpangkat), dan fungsi khusus (erf, Fresnel, Si, Ci, Ei, li).")
-            AddLn(rp, bag, LK.Plain, 0, "Belum didukung: bentuk akar/kuadrat yang bercampur dengan faktor lain yang tak dapat diubah ke sin dan cos, kuadrat berpangkat dengan akar irasional, serta fungsi non-elementer di luar daftar di atas (mis. sin(x^3)).")
+            AddLn(rp, bag, LK.Plain, 0, "Belum didukung: bentuk akar/kuadrat yang bercampur dengan faktor lain yang tak dapat diubah ke sin dan cos. Untuk integral tentu, isi batas bawah dan atas agar nilai numeriknya dihitung.")
             Return rp
         End If
         anti = Tidy(Simp(anti))

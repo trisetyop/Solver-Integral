@@ -613,7 +613,7 @@ Public Module MathCore
         Return -1
     End Function
 
-    Private Function RatPow(ByVal b As Rat, ByVal e As Rat) As Rat
+    Public Function RatPow(ByVal b As Rat, ByVal e As Rat) As Rat
         Try
             If e.IsInt Then
                 If Math.Abs(e.N) > 40 Then Return Nothing
@@ -2125,5 +2125,304 @@ Public Module SpecialFn
     Public Function Li(ByVal x As Double) As Double
         If Double.IsNaN(x) OrElse x <= 0.0 OrElse x = 1.0 Then Return Double.NaN
         Return Ei(Math.Log(x))
+    End Function
+End Module
+
+
+' ---------------------------------------------------------------------
+'  Deret Maclaurin (koefisien rasional) dan kuadratur numerik adaptif
+' ---------------------------------------------------------------------
+Public Module SeriesEngine
+
+    Public Function MaclaurinCoeffs(ByVal n As Node, ByVal v As String, ByVal nt As Integer) As Rat()
+        Try
+            Return Ser(n, v, nt)
+        Catch ex As OverflowException
+            Return Nothing
+        Catch ex As DivideByZeroException
+            Return Nothing
+        End Try
+    End Function
+
+    Private Function Zeros(ByVal nt As Integer) As Rat()
+        Dim a(nt - 1) As Rat
+        For i As Integer = 0 To nt - 1
+            a(i) = Rat.Zero
+        Next
+        Return a
+    End Function
+
+    Private Function SAdd(ByVal a() As Rat, ByVal b() As Rat) As Rat()
+        Dim r() As Rat = Zeros(a.Length)
+        For i As Integer = 0 To a.Length - 1
+            r(i) = a(i) + b(i)
+        Next
+        Return r
+    End Function
+
+    Private Function SScale(ByVal a() As Rat, ByVal c As Rat) As Rat()
+        Dim r() As Rat = Zeros(a.Length)
+        For i As Integer = 0 To a.Length - 1
+            r(i) = a(i) * c
+        Next
+        Return r
+    End Function
+
+    Private Function SMul(ByVal a() As Rat, ByVal b() As Rat) As Rat()
+        Dim r() As Rat = Zeros(a.Length)
+        For i As Integer = 0 To a.Length - 1
+            If a(i).IsZero Then Continue For
+            For j As Integer = 0 To a.Length - 1 - i
+                If Not b(j).IsZero Then r(i + j) = r(i + j) + a(i) * b(j)
+            Next
+        Next
+        Return r
+    End Function
+
+    Private Function SInv(ByVal a() As Rat) As Rat()
+        If a(0).IsZero Then Return Nothing
+        Dim r() As Rat = Zeros(a.Length)
+        r(0) = Rat.One / a(0)
+        For k As Integer = 1 To a.Length - 1
+            Dim sum As Rat = Rat.Zero
+            For j As Integer = 1 To k
+                sum = sum + a(j) * r(k - j)
+            Next
+            r(k) = -(sum * r(0))
+        Next
+        Return r
+    End Function
+
+    Private Function Ser(ByVal n As Node, ByVal v As String, ByVal nt As Integer) As Rat()
+        Select Case n.Kind
+            Case NK.Num
+                Dim a() As Rat = Zeros(nt)
+                a(0) = n.Val
+                Return a
+            Case NK.Sym
+                If n.Name <> v OrElse nt < 2 Then Return Nothing
+                Dim a() As Rat = Zeros(nt)
+                a(1) = Rat.One
+                Return a
+            Case NK.Add
+                Dim acc() As Rat = Zeros(nt)
+                For Each t As Node In n.Args
+                    Dim s() As Rat = Ser(t, v, nt)
+                    If s Is Nothing Then Return Nothing
+                    acc = SAdd(acc, s)
+                Next
+                Return acc
+            Case NK.Mul
+                Dim one() As Rat = Zeros(nt)
+                one(0) = Rat.One
+                Dim acc() As Rat = one
+                For Each t As Node In n.Args
+                    Dim s() As Rat = Ser(t, v, nt)
+                    If s Is Nothing Then Return Nothing
+                    acc = SMul(acc, s)
+                Next
+                Return acc
+            Case NK.Pow
+                Return SerPow(n, v, nt)
+            Case NK.Fn
+                Return SerFn(n, v, nt)
+        End Select
+        Return Nothing
+    End Function
+
+    ' sum_k c_k * u^k  (u tanpa suku konstan)
+    Private Function Compose(ByVal u() As Rat, ByVal coef As Func(Of Integer, Rat)) As Rat()
+        Dim nt As Integer = u.Length
+        Dim pk() As Rat = Zeros(nt)
+        pk(0) = Rat.One
+        Dim res() As Rat = Zeros(nt)
+        For k As Integer = 0 To nt - 1
+            Dim c As Rat = coef(k)
+            If Not c.IsZero Then res = SAdd(res, SScale(pk, c))
+            pk = SMul(pk, u)
+        Next
+        Return res
+    End Function
+
+    Private Function SerPow(ByVal n As Node, ByVal v As String, ByVal nt As Integer) As Rat()
+        Dim b As Node = n.Args(0)
+        Dim ex As Node = n.Args(1)
+        If b.Kind = NK.Cst AndAlso b.Name = "e" Then
+            Dim u() As Rat = Ser(ex, v, nt)
+            If u Is Nothing OrElse Not u(0).IsZero Then Return Nothing
+            Dim fact As Rat = Rat.One
+            Dim facts(nt - 1) As Rat
+            For k As Integer = 0 To nt - 1
+                If k > 0 Then fact = fact * New Rat(k, 1)
+                facts(k) = Rat.One / fact
+            Next
+            Return Compose(u, Function(k As Integer) facts(k))
+        End If
+        If ex.Kind <> NK.Num Then Return Nothing
+        Dim sb() As Rat = Ser(b, v, nt)
+        If sb Is Nothing Then Return Nothing
+        Dim er As Rat = ex.Val
+        If er.IsInt Then
+            Dim k0 As Long = Math.Abs(er.N)
+            If k0 > 60 Then Return Nothing
+            Dim one() As Rat = Zeros(nt)
+            one(0) = Rat.One
+            Dim pw() As Rat = one
+            For i As Long = 1 To k0
+                pw = SMul(pw, sb)
+            Next
+            If er.N < 0 Then Return SInv(pw)
+            Return pw
+        End If
+        ' pangkat rasional: (c + w)^a = c^a (1 + w/c)^a, perlu c^a rasional
+        Dim c0 As Rat = sb(0)
+        If c0.Sign <= 0 Then Return Nothing
+        Dim ca As Rat = RatPow(c0, er)
+        If ca Is Nothing Then Return Nothing
+        Dim uu() As Rat = SScale(sb, Rat.One / c0)
+        uu(0) = Rat.Zero
+        Dim bin(nt - 1) As Rat
+        Dim cur As Rat = Rat.One
+        For k As Integer = 0 To nt - 1
+            If k > 0 Then cur = cur * (er - New Rat(k - 1, 1)) / New Rat(k, 1)
+            bin(k) = cur
+        Next
+        Return SScale(Compose(uu, Function(k As Integer) bin(k)), ca)
+    End Function
+
+    Private Function SerFn(ByVal n As Node, ByVal v As String, ByVal nt As Integer) As Rat()
+        Dim u() As Rat = Ser(n.Args(0), v, nt)
+        If u Is Nothing Then Return Nothing
+        Dim name As String = n.Name
+        If name = "ln" Then
+            If Not u(0).IsOne Then Return Nothing
+            Dim w() As Rat = SScale(u, Rat.One)
+            w(0) = Rat.Zero
+            Return Compose(w, Function(k As Integer) If(k = 0, Rat.Zero, New Rat(If(k Mod 2 = 1, 1, -1), k)))
+        End If
+        If Not u(0).IsZero Then Return Nothing
+        Dim facts(nt) As Rat
+        Dim f As Rat = Rat.One
+        For k As Integer = 0 To nt
+            If k > 0 Then f = f * New Rat(k, 1)
+            facts(k) = Rat.One / f
+        Next
+        Select Case name
+            Case "sin"
+                Return Compose(u, Function(k As Integer) If(k Mod 2 = 1, facts(k) * New Rat(If((k \ 2) Mod 2 = 0, 1, -1), 1), Rat.Zero))
+            Case "cos"
+                Return Compose(u, Function(k As Integer) If(k Mod 2 = 0, facts(k) * New Rat(If((k \ 2) Mod 2 = 0, 1, -1), 1), Rat.Zero))
+            Case "sinh"
+                Return Compose(u, Function(k As Integer) If(k Mod 2 = 1, facts(k), Rat.Zero))
+            Case "cosh"
+                Return Compose(u, Function(k As Integer) If(k Mod 2 = 0, facts(k), Rat.Zero))
+            Case "atan"
+                Return Compose(u, Function(k As Integer) If(k Mod 2 = 1, New Rat(If((k \ 2) Mod 2 = 0, 1, -1), k), Rat.Zero))
+        End Select
+        Return Nothing
+    End Function
+
+    Public Function SeriesValue(ByVal c() As Rat, ByVal x As Double) As Double
+        Dim s As Double = 0
+        Dim p As Double = 1
+        For k As Integer = 0 To c.Length - 1
+            s += c(k).ToDouble() * p
+            p *= x
+        Next
+        Return s
+    End Function
+End Module
+
+Public Module Quadrature
+    Private ReadOnly XGK() As Double = {0.99145537112081264, 0.94910791234275852, 0.86486442335976907, 0.74153118559939444, 0.58608723546769113, 0.40584515137739717, 0.20778495500789847, 0.0}
+    Private ReadOnly WGK() As Double = {0.022935322010529225, 0.063092092629978553, 0.10479001032225018, 0.14065325971552592, 0.16900472663926790, 0.19035057806478541, 0.20443294007529889, 0.20948214108472783}
+    Private ReadOnly WG() As Double = {0.12948496616886969, 0.27970539148927667, 0.38183005050511894, 0.41795918367346939}
+
+    Private Sub GK15(ByVal f As Func(Of Double, Double), ByVal a As Double, ByVal b As Double, ByRef resK As Double, ByRef errE As Double, ByRef bad As Boolean)
+        Dim c As Double = 0.5 * (a + b)
+        Dim h As Double = 0.5 * (b - a)
+        Dim fc As Double = f(c)
+        If Double.IsNaN(fc) OrElse Double.IsInfinity(fc) Then bad = True
+        Dim rk As Double = fc * WGK(7)
+        Dim rg As Double = fc * WG(3)
+        For j As Integer = 0 To 6
+            Dim dx As Double = h * XGK(j)
+            Dim f1 As Double = f(c - dx)
+            Dim f2 As Double = f(c + dx)
+            If Double.IsNaN(f1) OrElse Double.IsInfinity(f1) OrElse Double.IsNaN(f2) OrElse Double.IsInfinity(f2) Then bad = True
+            rk += WGK(j) * (f1 + f2)
+            If (j Mod 2) = 1 Then rg += WG((j - 1) \ 2) * (f1 + f2)
+        Next
+        resK = rk * h
+        errE = Math.Abs((rk - rg) * h)
+    End Sub
+
+    ' integral f pada [a, b]; ok = False bila ada nilai tak terhingga/tak terdefinisi atau tidak konvergen
+    Public Function Integrate(ByVal f As Func(Of Double, Double), ByVal a As Double, ByVal b As Double, ByRef errEst As Double, ByRef ok As Boolean) As Double
+        ok = True
+        errEst = 0
+        If a = b Then Return 0
+        Dim segA As New List(Of Double)
+        Dim segB As New List(Of Double)
+        Dim segI As New List(Of Double)
+        Dim segE As New List(Of Double)
+        Dim bad As Boolean = False
+        Dim n0 As Integer = 8
+        For i As Integer = 0 To n0 - 1
+            Dim lo As Double = a + (b - a) * i / n0
+            Dim hi As Double = a + (b - a) * (i + 1) / n0
+            Dim r As Double
+            Dim er As Double
+            GK15(f, lo, hi, r, er, bad)
+            segA.Add(lo)
+            segB.Add(hi)
+            segI.Add(r)
+            segE.Add(er)
+        Next
+        If bad Then
+            ok = False
+            Return Double.NaN
+        End If
+        Dim iter As Integer = 0
+        While iter < 3000
+            Dim tot As Double = 0
+            Dim terr As Double = 0
+            Dim worst As Integer = 0
+            For i As Integer = 0 To segI.Count - 1
+                tot += segI(i)
+                terr += segE(i)
+                If segE(i) > segE(worst) Then worst = i
+            Next
+            errEst = terr
+            If terr <= 0.0000000001 * Math.Max(1.0, Math.Abs(tot)) Then Return tot
+            Dim lo2 As Double = segA(worst)
+            Dim hi2 As Double = segB(worst)
+            Dim mid As Double = 0.5 * (lo2 + hi2)
+            If mid = lo2 OrElse mid = hi2 Then Exit While
+            Dim r1 As Double
+            Dim e1 As Double
+            Dim r2 As Double
+            Dim e2 As Double
+            GK15(f, lo2, mid, r1, e1, bad)
+            GK15(f, mid, hi2, r2, e2, bad)
+            If bad Then
+                ok = False
+                Return Double.NaN
+            End If
+            segB(worst) = mid
+            segI(worst) = r1
+            segE(worst) = e1
+            segA.Add(mid)
+            segB.Add(hi2)
+            segI.Add(r2)
+            segE.Add(e2)
+            iter += 1
+        End While
+        Dim total As Double = 0
+        For i As Integer = 0 To segI.Count - 1
+            total += segI(i)
+        Next
+        If errEst > 0.000001 * Math.Max(1.0, Math.Abs(total)) Then ok = False
+        Return total
     End Function
 End Module

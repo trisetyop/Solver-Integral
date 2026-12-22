@@ -88,11 +88,15 @@ Klik dua kali `build.bat` untuk menghasilkan `SolverIntegral.exe`.
 
   Nilai numerik fungsi khusus (untuk integral tentu) dihitung dengan deret/asimtotik berakurasi sekitar 8 angka.
 
+- **Cadangan untuk integral tanpa bentuk tertutup** (mis. $\sin(x^3+x)$, $\sqrt{1+x^3}$, $x^x$):
+  - **Deret Maclaurin** integran (koefisien rasional eksak) yang diintegralkan suku demi suku, ditampilkan sebagai $F(x)=\dots+C$; untuk $x^x$ dipakai deret $e^{x\ln x}$ dengan integral parsial berulang (serta identitas *sophomore's dream* pada $[0,1]$).
+  - **Integral tentu numerik** dengan kuadratur Gauss–Kronrod adaptif (15 titik) berperkiraan galat sekitar $10^{-10}$; integral tak wajar/divergen dideteksi dan diberi peringatan.
+
 **Batasan Saat Ini:**
 - Substitusi trigonometri hanya berlaku bila seluruh integran dapat diubah menjadi suku-suku $\sin^p\theta\cos^q\theta$ (mis. tidak untuk akar kuadrat yang masih dikalikan faktor linear lain di penyebut).
 - Pada cabang $\sqrt{u^2-m^2}$ hasil berlaku untuk $u > m$ (aplikasi menuliskan catatan ini).
 - Kuadrat berpangkat dengan akar irasional ditangani lewat substitusi trigonometri (bukan pecahan parsial).
-- Fungsi non-elementer di luar daftar di atas (mis. $x^x$, $\sin(x^3+x)$, $\sqrt{1+x^3}$) tetap dilaporkan **`GAGAL`** oleh aplikasi.
+- Untuk integral tak tentu tanpa bentuk tertutup, hasil berupa **deret** (bukan rumus tertutup) dan hanya akurat di sekitar $x=0$; deret hanya dibuat bila integran analitik di $x=0$ dengan koefisien rasional (mis. tidak untuk $\ln x$ atau $\sqrt{x}$ di $x=0$). Bila tidak ada deret **dan** tidak ada batas integral, aplikasi melaporkan **`GAGAL`**; isi batas bawah/atas agar nilai numeriknya dihitung.
 - Deret hipergeometrik mensyaratkan argumen berbentuk $a\,x^n$ ($2 \le n \le 12$, $a$ rasional) dan faktor pengali $x^m$ ($m \ge 0$ bulat).
 
 ---
@@ -210,7 +214,17 @@ Semua hasil dan gambar di bawah ini dihasilkan **langsung oleh mesin `IntegralEn
 
 ---
 
-### 10. Fungsi Khusus Lain
+### 10. Tanpa Bentuk Tertutup: Deret dan Nilai Numerik
+
+- **Input**: `sin(x^3+x)` (tak tentu):
+  $$\int \sin\left(x^{3}+x\right)dx = \frac{x^{2}}{2} + \frac{5x^{4}}{24} - \frac{59x^{6}}{720} - \cdots + C$$
+  Dengan batas `0..1`: $\approx 0.5695284641$ (galat $\sim 10^{-17}$ menurut kuadratur, cocok dengan mpmath).
+- **Input**: `x^x` dengan batas `0..1`: deret $e^{x\ln x}$ dan $\int_0^1 x^x\,dx = 1-\frac14+\frac1{27}-\frac1{256}+\cdots \approx 0.7834305107$.
+- **Input**: `sqrt(1+x^3)` dengan batas `0..2`: $\approx 3.2413092632$ (deret: $x + \frac{x^4}{8} - \frac{x^7}{56} + \cdots$).
+
+---
+
+### 11. Fungsi Khusus Lain
 
 | Input | Hasil |
 | :--- | :--- |
