@@ -1,4 +1,4 @@
-﻿SOLVER INTEGRAL LANGKAH DEMI LANGKAH (VB.NET, vbc bawaan Windows)
+SOLVER INTEGRAL LANGKAH DEMI LANGKAH (VB.NET, vbc bawaan Windows)
 
 File       : Engine.vb  Report.vb  MathRender.vb  Solver.vb  UI.vb  build.bat
 Kompilasi  : klik dua kali build.bat  ->  menghasilkan SolverIntegral.exe
@@ -22,9 +22,9 @@ Metode     : linearitas, faktor konstanta, rumus dasar, substitusi (termasuk lin
              pangkat negatif sec/csc), pecahan parsial (akar rasional + faktor kuadrat,
              termasuk kuadrat berpangkat), substitusi trigonometri (sqrt(a^2-x^2),
              sqrt(x^2+a^2), sqrt(x^2-a^2)), 1/sqrt(c-ax^2), dan fungsi khusus:
-             erf/erfi, Fresnel S/C, Si, Ci, Ei, li (mis. sin(x^2), e^(-x^2), sin(x)/x).
+             erf/erfi, Fresnel S/C, Si, Ci, Ei, li (mis. sin(x^2), e^(-x^2), sin(x)/x),
+             serta deret Maclaurin -> fungsi hipergeometrik 1F2/1F1 untuk sin(a x^n),
+             cos(a x^n), e^(a x^n) dan x^m dikali bentuk itu (mis. sin(x^3), e^(-x^3)).
 Keamanan   : setiap hasil diuji dengan turunan numerik; integral tentu dicek dengan
              aturan Simpson. Peringatan merah muncul bila ada ketidakcocokan.
-Batasan    : fungsi non-elementer di luar daftar (mis. sin(x^3)) -> program menyatakan GAGAL.
-
-Lisensi    : MIT (lihat berkas LICENSE). (c) 2026 Tri Setyo Pamungkas, S.Farm
+Batasan    : fungsi non-elementer di luar daftar (mis. x^x, sin(x^3+x)) -> program menyatakan GAGAL.

@@ -150,7 +150,14 @@ Public NotInheritable Class Node
             Case NK.Cst
                 Return "@" & Name
             Case NK.Fn
-                Return Name & "(" & Args(0).Key & ")"
+                If Args.Count = 1 Then Return Name & "(" & Args(0).Key & ")"
+                Dim fk As New StringBuilder(Name & "(")
+                For i As Integer = 0 To Args.Count - 1
+                    If i > 0 Then fk.Append(",")
+                    fk.Append(Args(i).Key)
+                Next
+                fk.Append(")")
+                Return fk.ToString()
             Case NK.Pow
                 Return "^(" & Args(0).Key & "," & Args(1).Key & ")"
             Case Else
@@ -914,6 +921,7 @@ Public Module MathCore
                     Return Ml(n, Ad(Ml(Deriv(e, v), Fx("ln", b)), Ml(e, Deriv(b, v), Pw(b, Nm(-1)))))
                 End If
             Case Else
+                If n.Name.StartsWith("$hyp", StringComparison.Ordinal) Then Return DerivHyp(n, v)
                 Dim u As Node = n.Args(0)
                 Dim du As Node = Deriv(u, v)
                 Select Case n.Name
@@ -949,6 +957,27 @@ Public Module MathCore
         End Select
     End Function
 
+    ' ----- fungsi hipergeometrik pFq: node "$hyp<p>F<q>" dengan argumen a1..ap, b1..bq, z -----
+    Public Function HypN(ByVal p As Integer, ByVal q As Integer, ByVal args As List(Of Node)) As Node
+        Return New Node(NK.Fn, Nothing, "$hyp" & p.ToString() & "F" & q.ToString(), args)
+    End Function
+
+    Private Function DerivHyp(ByVal n As Node, ByVal v As String) As Node
+        Dim p As Integer = AscW(n.Name(4)) - 48
+        Dim q As Integer = AscW(n.Name(6)) - 48
+        Dim shifted As New List(Of Node)
+        Dim num As New List(Of Node)
+        Dim den As New List(Of Node)
+        For i As Integer = 0 To p + q - 1
+            shifted.Add(Ad(n.Args(i), Nm(1)))
+            If i < p Then num.Add(n.Args(i)) Else den.Add(n.Args(i))
+        Next
+        Dim z As Node = n.Args(p + q)
+        shifted.Add(z)
+        Dim coef As Node = Ml(MlL(num), Pw(MlL(den), Nm(-1)))
+        Return Ml(coef, HypN(p, q, shifted), Deriv(z, v))
+    End Function
+
     ' ----- substitusi struktural -----
     Public Function Subst(ByVal n As Node, ByVal target As Node, ByVal repl As Node) As Node
         If n.Key = target.Key Then Return repl
@@ -974,6 +1003,13 @@ Public Module MathCore
                 End If
                 Return Pw(Subst(b, target, repl), Subst(e, target, repl))
             Case NK.Fn
+                If n.Name.StartsWith("$", StringComparison.Ordinal) Then
+                    Dim la As New List(Of Node)
+                    For Each t As Node In n.Args
+                        la.Add(Subst(t, target, repl))
+                    Next
+                    Return New Node(NK.Fn, Nothing, n.Name, la)
+                End If
                 Return Fx(n.Name, Subst(n.Args(0), target, repl))
             Case Else
                 Return n
@@ -1018,6 +1054,7 @@ Public Module MathCore
             Case NK.Pow
                 Return Math.Pow(EvalNode(n.Args(0), vars), EvalNode(n.Args(1), vars))
             Case Else
+                If n.Name.StartsWith("$hyp", StringComparison.Ordinal) Then Return EvalHyp(n, vars)
                 Dim a As Double = EvalNode(n.Args(0), vars)
                 Select Case n.Name
                     Case "sin" : Return Math.Sin(a)
@@ -1073,10 +1110,31 @@ Public Module MathCore
             Case NK.Pow
                 Return Pw(Tidy(n.Args(0)), Tidy(n.Args(1)))
             Case NK.Fn
+                If n.Name.StartsWith("$", StringComparison.Ordinal) Then
+                    Dim la As New List(Of Node)
+                    For Each t As Node In n.Args
+                        la.Add(Tidy(t))
+                    Next
+                    Return New Node(NK.Fn, Nothing, n.Name, la)
+                End If
                 Return Fx(n.Name, Tidy(n.Args(0)))
             Case Else
                 Return n
         End Select
+    End Function
+
+    Private Function EvalHyp(ByVal n As Node, ByVal vars As Dictionary(Of String, Double)) As Double
+        Dim p As Integer = AscW(n.Name(4)) - 48
+        Dim q As Integer = AscW(n.Name(6)) - 48
+        Dim av(p - 1) As Double
+        Dim bv(q - 1) As Double
+        For i As Integer = 0 To p - 1
+            av(i) = EvalNode(n.Args(i), vars)
+        Next
+        For j As Integer = 0 To q - 1
+            bv(j) = EvalNode(n.Args(p + j), vars)
+        Next
+        Return SpecialFn.HypPFQ(av, bv, EvalNode(n.Args(p + q), vars))
     End Function
 
     ' ----- pencetak (format teks) -----
@@ -1135,6 +1193,19 @@ Public Module MathCore
                     If a.Kind = NK.Add Then body = "(" & body & ")"
                     If n.Args.Count = 4 Then Return IntSym & "[" & Fmt(n.Args(2)) & ", " & Fmt(n.Args(3)) & "] " & body & " d" & n.Args(1).Name
                     Return IntSym & " " & body & " d" & n.Args(1).Name
+                End If
+                If n.Name.StartsWith("$hyp", StringComparison.Ordinal) Then
+                    Dim hp As Integer = AscW(n.Name(4)) - 48
+                    Dim hq As Integer = AscW(n.Name(6)) - 48
+                    Dim sa As New List(Of String)
+                    Dim sb2 As New List(Of String)
+                    For i As Integer = 0 To hp - 1
+                        sa.Add(Fmt(n.Args(i)))
+                    Next
+                    For j As Integer = 0 To hq - 1
+                        sb2.Add(Fmt(n.Args(hp + j)))
+                    Next
+                    Return hp.ToString() & "F" & hq.ToString() & "(" & String.Join(", ", sa.ToArray()) & "; " & String.Join(", ", sb2.ToArray()) & "; " & Fmt(n.Args(hp + hq)) & ")"
                 End If
                 If n.Name = "$par" Then Return "(" & Fmt(a) & ")"
                 If n.Name = "abs" Then Return "|" & Fmt(a) & "|"
@@ -1600,6 +1671,19 @@ Public Module LatexOut
 
     Private Function LFn(ByVal n As Node) As String
         Dim a As Node = n.Args(0)
+        If n.Name.StartsWith("$hyp", StringComparison.Ordinal) Then
+            Dim hp As Integer = AscW(n.Name(4)) - 48
+            Dim hq As Integer = AscW(n.Name(6)) - 48
+            Dim sa As New List(Of String)
+            Dim sb2 As New List(Of String)
+            For i As Integer = 0 To hp - 1
+                sa.Add(ToLatex(n.Args(i)))
+            Next
+            For j As Integer = 0 To hq - 1
+                sb2.Add(ToLatex(n.Args(hp + j)))
+            Next
+            Return "{}_{" & hp.ToString() & "}F_{" & hq.ToString() & "}\left(" & String.Join(", ", sa.ToArray()) & "; " & String.Join(", ", sb2.ToArray()) & "; " & ToLatex(n.Args(hp + hq)) & "\right)"
+        End If
         Select Case n.Name
             Case "$int"
                 Dim body As String = ToLatex(a)
@@ -1942,6 +2026,100 @@ Public Module SpecialFn
             If Math.Abs(del - 1.0) < 0.000000000000001 Then Exit For
         Next
         Return -h * Math.Exp(-y)
+    End Function
+
+    Private ReadOnly GLx() As Double = {0.0, 0.53846931010568311, -0.53846931010568311, 0.906179845938664, -0.906179845938664}
+    Private ReadOnly GLw() As Double = {0.56888888888888889, 0.47862867049936647, 0.47862867049936647, 0.23692688505618909, 0.23692688505618909}
+
+    ' integral f pada [0,1] dengan Gauss-Legendre 5 titik per panel
+    Private Function Quad01(ByVal f As Func(Of Double, Double), ByVal panels As Integer) As Double
+        Dim h As Double = 1.0 / panels
+        Dim sum As Double = 0
+        For k As Integer = 0 To panels - 1
+            Dim c As Double = (k + 0.5) * h
+            For i As Integer = 0 To 4
+                sum += GLw(i) * f(c + 0.5 * h * GLx(i))
+            Next
+        Next
+        Return sum * 0.5 * h
+    End Function
+
+    ' cari q sehingga q*nn bilangan bulat (substitusi u = tau^(1/q) menghaluskan integran di 0)
+    Private Sub Smooth(ByVal nn As Double, ByRef q As Integer, ByRef m As Double)
+        For k As Integer = 1 To 36
+            Dim mk As Double = k * nn
+            If Math.Abs(mk - Math.Round(mk)) < 0.000000001 AndAlso Math.Round(mk) >= 1.0 Then
+                q = k
+                m = Math.Round(mk)
+                Return
+            End If
+        Next
+        q = 1
+        m = nn
+    End Sub
+
+    ' pFq(a; b; z): deret langsung bila stabil, selain itu integral numerik untuk keluarga sin/cos/exp(x^n)
+    Public Function HypPFQ(ByVal av() As Double, ByVal bv() As Double, ByVal z As Double) As Double
+        For Each t As Double In av
+            If Double.IsNaN(t) Then Return Double.NaN
+        Next
+        For Each t As Double In bv
+            If Double.IsNaN(t) Then Return Double.NaN
+        Next
+        If Double.IsNaN(z) OrElse Double.IsInfinity(z) Then Return Double.NaN
+        Dim term As Double = 1.0
+        Dim sum As Double = 1.0
+        Dim maxT As Double = 1.0
+        For k As Integer = 0 To 1500
+            Dim ratio As Double = z / (k + 1.0)
+            For i As Integer = 0 To av.Length - 1
+                ratio *= (av(i) + k)
+            Next
+            For j As Integer = 0 To bv.Length - 1
+                ratio /= (bv(j) + k)
+            Next
+            term *= ratio
+            sum += term
+            If Double.IsInfinity(sum) OrElse Double.IsNaN(sum) Then Exit For
+            maxT = Math.Max(maxT, Math.Abs(term))
+            If k > 5 AndAlso Math.Abs(term) < 0.0000000000000001 * Math.Abs(sum) Then Exit For
+        Next
+        If Not Double.IsInfinity(sum) AndAlso Not Double.IsNaN(sum) AndAlso maxT * 0.0000000000000002 < 0.00000000001 * Math.Max(1.0, Math.Abs(sum)) Then Return sum
+
+        Dim eps As Double = 0.000000000001
+        If av.Length = 1 AndAlso bv.Length = 2 AndAlso z < 0 AndAlso Math.Abs(bv(1) - (av(0) + 1.0)) < eps AndAlso av(0) > 0.5 Then
+            Dim s As Double = 2.0 * Math.Sqrt(-z)
+            If Math.Abs(bv(0) - 1.5) < eps Then
+                Dim nn As Double = 1.0 / (2.0 * av(0) - 1.0)
+                Dim q As Integer = 1
+                Dim m As Double = nn
+                Smooth(nn, q, m)
+                Dim pc As Integer = CInt(Math.Min(40000.0, 30.0 + 2.0 * s * m))
+                Dim qd As Double = q
+                Dim mm As Double = m
+                Return (nn + 1.0) / s * Quad01(Function(u As Double) Math.Sin(s * Math.Pow(u, mm)) * qd * Math.Pow(u, qd - 1.0), pc)
+            ElseIf Math.Abs(bv(0) - 0.5) < eps Then
+                Dim nn2 As Double = 1.0 / (2.0 * av(0))
+                Dim q2 As Integer = 1
+                Dim m2 As Double = nn2
+                Smooth(nn2, q2, m2)
+                Dim pc2 As Integer = CInt(Math.Min(40000.0, 30.0 + 2.0 * s * m2))
+                Dim qd2 As Double = q2
+                Dim mm2 As Double = m2
+                Return Quad01(Function(u As Double) Math.Cos(s * Math.Pow(u, mm2)) * qd2 * Math.Pow(u, qd2 - 1.0), pc2)
+            End If
+        End If
+        If av.Length = 1 AndAlso bv.Length = 1 AndAlso z < 0 AndAlso Math.Abs(bv(0) - (av(0) + 1.0)) < eps AndAlso av(0) > 0 Then
+            Dim nn3 As Double = 1.0 / av(0)
+            Dim q3 As Integer = 1
+            Dim m3 As Double = nn3
+            Smooth(nn3, q3, m3)
+            Dim pc3 As Integer = CInt(Math.Min(40000.0, 30.0 + 2.0 * Math.Abs(z) * m3))
+            Dim qd3 As Double = q3
+            Dim mm3 As Double = m3
+            Return Quad01(Function(u As Double) Math.Exp(z * Math.Pow(u, mm3)) * qd3 * Math.Pow(u, qd3 - 1.0), pc3)
+        End If
+        Return Double.NaN
     End Function
 
     Public Function Li(ByVal x As Double) As Double

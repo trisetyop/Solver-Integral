@@ -138,6 +138,11 @@ Public NotInheritable Class Solver
         Rollback(mark)
 
         mark = Steps.Count
+        r = RuleSeries(f, v)
+        If r IsNot Nothing Then Return r
+        Rollback(mark)
+
+        mark = Steps.Count
         r = RuleSqrtQuad(f, v)
         If r IsNot Nothing Then Return r
         Rollback(mark)
@@ -701,6 +706,167 @@ Public NotInheritable Class Solver
         Say("Integral ini tidak memiliki antiturunan elementer; hasilnya dinyatakan dengan fungsi khusus:")
         Say("Definisi: " & SpecDef(fname))
         Say("Hasil: " & IntS(f, v) & " = " & Mt(res))
+        Return res
+    End Function
+
+    ' ------------------------------------------------------------ deret Maclaurin -> fungsi hipergeometrik
+    Private Function PowerTerm(ByVal arg As Node, ByVal v As String, ByRef a As Rat, ByRef n As Integer) As Boolean
+        Dim b As Node = arg
+        a = Rat.One
+        If arg.Kind = NK.Mul AndAlso arg.Args.Count = 2 AndAlso arg.Args(0).Kind = NK.Num Then
+            a = arg.Args(0).Val
+            b = arg.Args(1)
+        End If
+        If b.Kind = NK.Pow AndAlso b.Args(0).Kind = NK.Sym AndAlso b.Args(0).Name = v AndAlso IsIntNum(b.Args(1)) AndAlso b.Args(1).Val.N >= 2 AndAlso b.Args(1).Val.N <= 12 Then
+            n = CInt(b.Args(1).Val.N)
+            Return True
+        End If
+        Return False
+    End Function
+
+    Private Function SeriesText(ByVal terms As List(Of Node)) As String
+        Dim sb As New System.Text.StringBuilder()
+        For i As Integer = 0 To terms.Count - 1
+            Dim t As Node = terms(i)
+            If i = 0 Then
+                sb.Append(Mt(t))
+            ElseIf LeadNeg(t) Then
+                sb.Append(" - ").Append(Mt(Ng(t)))
+            Else
+                sb.Append(" + ").Append(Mt(t))
+            End If
+        Next
+        sb.Append(" + " & ChrW(&H2026))
+        Return sb.ToString()
+    End Function
+
+    Private Function RuleSeries(ByVal f As Node, ByVal v As String) As Node
+        Dim a As Rat = Rat.One
+        Dim n As Integer = 0
+        Dim kind As Integer
+        Dim mp As Integer = 0
+        Dim g As Node = f
+        If f.Kind = NK.Mul AndAlso f.Args.Count = 2 Then
+            For i As Integer = 0 To 1
+                Dim t As Node = f.Args(i)
+                If t.Kind = NK.Sym AndAlso t.Name = v Then
+                    mp = 1
+                    g = f.Args(1 - i)
+                End If
+                If t.Kind = NK.Pow AndAlso t.Args(0).Kind = NK.Sym AndAlso t.Args(0).Name = v AndAlso IsIntNum(t.Args(1)) AndAlso t.Args(1).Val.N >= 1 AndAlso t.Args(1).Val.N <= 12 Then
+                    mp = CInt(t.Args(1).Val.N)
+                    g = f.Args(1 - i)
+                End If
+            Next
+        End If
+        If g.Kind = NK.Fn AndAlso (g.Name = "sin" OrElse g.Name = "cos") AndAlso PowerTerm(g.Args(0), v, a, n) Then
+            If g.Name = "sin" Then kind = 1 Else kind = 2
+        ElseIf g.Kind = NK.Pow AndAlso g.Args(0).Kind = NK.Cst AndAlso g.Args(0).Name = "e" AndAlso PowerTerm(g.Args(1), v, a, n) Then
+            kind = 3
+        Else
+            Return Nothing
+        End If
+        ' bila (m+1) kelipatan n, integralnya elementer (substitusi + parsial)
+        If ((mp + 1) Mod n) = 0 Then Return Nothing
+        Dim x As Node = Sy(v)
+        Dim tt As Node = Sy("t")
+        Dim arg As Node = g.Args(0)
+        If kind = 3 Then arg = g.Args(1)
+
+        ' deret Maclaurin fungsi dasarnya
+        Dim baseSeries As List(Of Node) = New List(Of Node)
+        Dim baseFn As Node
+        If kind = 1 Then
+            baseFn = Fx("sin", tt)
+            baseSeries.Add(tt)
+            baseSeries.Add(Ml(Qn(-1, 6), Pw(tt, Nm(3))))
+            baseSeries.Add(Ml(Qn(1, 120), Pw(tt, Nm(5))))
+        ElseIf kind = 2 Then
+            baseFn = Fx("cos", tt)
+            baseSeries.Add(Nm(1))
+            baseSeries.Add(Ml(Qn(-1, 2), Pw(tt, Nm(2))))
+            baseSeries.Add(Ml(Qn(1, 24), Pw(tt, Nm(4))))
+        Else
+            baseFn = Pw(Cs("e"), tt)
+            baseSeries.Add(Nm(1))
+            baseSeries.Add(tt)
+            baseSeries.Add(Ml(Qn(1, 2), Pw(tt, Nm(2))))
+            baseSeries.Add(Ml(Qn(1, 6), Pw(tt, Nm(3))))
+        End If
+
+        ' tiga suku pertama deret integran dan deret integralnya
+        Dim ser As New List(Of Node)
+        Dim integ As New List(Of Node)
+        For k As Integer = 0 To 2
+            Dim coef As Rat
+            Dim pwr As Integer
+            Dim sg As Integer = 1
+            If (k Mod 2) = 1 Then sg = -1
+            Dim fact As Long = 1
+            Select Case kind
+                Case 1
+                    pwr = n * (2 * k + 1) + mp
+                    For j As Integer = 2 To 2 * k + 1
+                        fact *= j
+                    Next
+                    coef = New Rat(sg, fact) * a.IPow(2 * k + 1)
+                Case 2
+                    pwr = 2 * n * k + mp
+                    For j As Integer = 2 To 2 * k
+                        fact *= j
+                    Next
+                    coef = New Rat(sg, fact) * a.IPow(2 * k)
+                Case Else
+                    pwr = n * k + mp
+                    For j As Integer = 2 To k
+                        fact *= j
+                    Next
+                    coef = New Rat(1, fact) * a.IPow(k)
+            End Select
+            ser.Add(Ml(NmR(coef), Pw(x, Nm(pwr))))
+            integ.Add(Ml(NmR(coef / New Rat(pwr + 1, 1)), Pw(x, Nm(pwr + 1))))
+        Next
+
+        ' bentuk tertutup (hipergeometrik)
+        Dim res As Node
+        Dim two As New Rat(2, 1)
+        Dim nR As New Rat(n, 1)
+        Dim m1 As Rat = New Rat(mp + 1, 1)
+        If kind = 3 Then
+            Dim zE As Node = Ml(NmR(a), Pw(x, Nm(n)))
+            Dim c1 As Rat = m1 / nR
+            Dim args1 As New List(Of Node)
+            args1.Add(NmR(c1))
+            args1.Add(NmR(c1 + Rat.One))
+            args1.Add(zE)
+            res = Ml(Pw(x, Nm(mp + 1)), NmR(Rat.One / m1), HypN(1, 1, args1))
+        Else
+            Dim zS As Node = Ml(NmR(-(a * a) / New Rat(4, 1)), Pw(x, Nm(2 * n)))
+            Dim args2 As New List(Of Node)
+            If kind = 1 Then
+                Dim nn1 As Integer = n + mp + 1
+                Dim c As Rat = New Rat(nn1, 1) / (two * nR)
+                args2.Add(NmR(c))
+                args2.Add(Qn(3, 2))
+                args2.Add(NmR(c + Rat.One))
+                args2.Add(zS)
+                res = Ml(NmR(a), Pw(x, Nm(nn1)), Qn(1, nn1), HypN(1, 2, args2))
+            Else
+                Dim c2 As Rat = m1 / (two * nR)
+                args2.Add(NmR(c2))
+                args2.Add(Qn(1, 2))
+                args2.Add(NmR(c2 + Rat.One))
+                args2.Add(zS)
+                res = Ml(Pw(x, Nm(mp + 1)), NmR(Rat.One / m1), HypN(1, 2, args2))
+            End If
+        End If
+
+        Dim dots As String = ChrW(&H2026)
+        Say("Integran " & Mt(f) & " tidak memiliki antiturunan elementer. Gunakan deret Maclaurin " & Mt(baseFn) & " = " & SeriesText(baseSeries) & ", lalu ganti " & Mv("t") & " = " & Mt(arg))
+        Say("Deret integran: " & Mt(f) & " = " & SeriesText(ser))
+        Say("Integralkan suku demi suku: " & IntS(f, v) & " = " & SeriesText(integ))
+        Say("Deret ini adalah fungsi hipergeometrik, sehingga " & IntS(f, v) & " = " & Mt(res))
+        Say("Definisi: pFq(a1..ap; b1..bq; z) = jumlah untuk k = 0, 1, 2, ... dari [(a1)k...(ap)k / ((b1)k...(bq)k)] z^k / k!, dengan (a)k = a(a+1)...(a+k-1)")
         Return res
     End Function
 
@@ -1616,6 +1782,7 @@ Public Module IntegralEngine
                 Case "erf", "erfi", "fresnelS", "fresnelC", "Si", "Ci", "Ei", "li"
                     Return True
             End Select
+            If n.Name.StartsWith("$hyp", StringComparison.Ordinal) Then Return True
         End If
         If n.Args Is Nothing Then Return False
         For Each a As Node In n.Args
@@ -1735,7 +1902,7 @@ Public Module IntegralEngine
         End If
 
         If special Then
-            AddLn(rp, bag, LK.Plain, 0, "Catatan: hasil memuat fungsi khusus (bukan fungsi elementer); nilai numeriknya dihitung dengan deret/asimtotik, akurasi sekitar 8 angka.")
+            AddLn(rp, bag, LK.Plain, 0, "Catatan: hasil memuat fungsi khusus (bukan fungsi elementer); nilai numeriknya dihitung dengan deret/integral numerik, akurasi sekitar 8 angka.")
         End If
 
         If hasLo Then

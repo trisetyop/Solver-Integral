@@ -1,4 +1,4 @@
-﻿<p align="center">
+<p align="center">
   <img src="showcase/app-icon.png" alt="Icon Solver Integral" width="112" />
 </p>
 
@@ -84,6 +84,7 @@ Klik dua kali `build.bat` untuk menghasilkan `SolverIntegral.exe`.
   - Integral Fresnel $S$, $C$ untuk $\sin(ax^2+c)$ dan $\cos(ax^2+c)$
   - $\operatorname{Si}$, $\operatorname{Ci}$, $\operatorname{Ei}$ untuk $\frac{\sin ax}{x}$, $\frac{\cos ax}{x}$, $\frac{e^{ax}}{x^n}$
   - $\operatorname{li}$ untuk $\frac{1}{\ln x}$
+- **Deret Maclaurin → fungsi hipergeometrik** untuk $\sin(a x^n)$, $\cos(a x^n)$, $e^{a x^n}$ (mis. $\sin(x^3)$, $e^{-x^3}$) dan juga $x^m \cdot$ bentuk-bentuk itu bila hasilnya tidak elementer. Aplikasi menampilkan deret integran, deret hasil integrasi suku demi suku, lalu bentuk tertutup ${}_1F_2$ / ${}_1F_1$. Nilai numerik integral tentu dihitung dengan deret atau integral numerik Gauss-Legendre (akurasi sekitar 8 angka).
 
   Nilai numerik fungsi khusus (untuk integral tentu) dihitung dengan deret/asimtotik berakurasi sekitar 8 angka.
 
@@ -91,7 +92,8 @@ Klik dua kali `build.bat` untuk menghasilkan `SolverIntegral.exe`.
 - Substitusi trigonometri hanya berlaku bila seluruh integran dapat diubah menjadi suku-suku $\sin^p\theta\cos^q\theta$ (mis. tidak untuk akar kuadrat yang masih dikalikan faktor linear lain di penyebut).
 - Pada cabang $\sqrt{u^2-m^2}$ hasil berlaku untuk $u > m$ (aplikasi menuliskan catatan ini).
 - Kuadrat berpangkat dengan akar irasional ditangani lewat substitusi trigonometri (bukan pecahan parsial).
-- Fungsi non-elementer di luar daftar di atas (mis. $\sin(x^3)$, $x^x$) tetap dilaporkan **`GAGAL`** oleh aplikasi.
+- Fungsi non-elementer di luar daftar di atas (mis. $x^x$, $\sin(x^3+x)$, $\sqrt{1+x^3}$) tetap dilaporkan **`GAGAL`** oleh aplikasi.
+- Deret hipergeometrik mensyaratkan argumen berbentuk $a\,x^n$ ($2 \le n \le 12$, $a$ rasional) dan faktor pengali $x^m$ ($m \ge 0$ bulat).
 
 ---
 
@@ -194,7 +196,21 @@ Semua hasil dan gambar di bawah ini dihasilkan **langsung oleh mesin `IntegralEn
 
 ---
 
-### 9. Fungsi Khusus Lain
+### 9. Deret Maclaurin dan Fungsi Hipergeometrik
+
+- **Input**: `sin(x^3)`
+- **Metode**: $\sin t = t - \tfrac{t^3}{3!} + \tfrac{t^5}{5!} - \cdots$ dengan $t = x^3$, diintegralkan suku demi suku:
+  $\tfrac{x^4}{4} - \tfrac{x^{10}}{60} + \tfrac{x^{16}}{1920} - \cdots$
+- **Hasil LaTeX**:
+  $$\int \sin\left(x^{3}\right)dx = \frac{x^{4}\;{}_{1}F_{2}\left(\frac{2}{3}; \frac{3}{2}, \frac{5}{3}; -\frac{x^{6}}{4}\right)}{4} + C$$
+- **Verifikasi**: turunan hasil = integran. Integral tentu `0..3` = `0.456424` (cocok dengan integrasi numerik).
+
+- **Input**: `x*e^(-x^3)`
+  $$\int x e^{-x^{3}}\,dx = \frac{x^{2}\;{}_{1}F_{1}\left(\frac{2}{3}; \frac{5}{3}; -x^{3}\right)}{2} + C$$
+
+---
+
+### 10. Fungsi Khusus Lain
 
 | Input | Hasil |
 | :--- | :--- |
@@ -218,9 +234,3 @@ Semua hasil dan gambar di bawah ini dihasilkan **langsung oleh mesin `IntegralEn
 | 7 | `sqrt(x^2+1)` | Tak tentu | `x·sqrt(x^2+1)/2 + ln\|x+sqrt(x^2+1)\|/2 + C` | — | Cocok (12 titik) |
 | 8 | `1/(x^2+1)^2` | Tak tentu | `x/(2(x^2+1)) + arctan(x)/2 + C` | — | Cocok (12 titik) |
 | 9 | `e^(-x^2)` | `[0, 1]` | `sqrt(pi)·erf(1)/2` | `0.7468241328` | Cocok |
-
----
-
-## Lisensi
-
-Dirilis di bawah [Lisensi MIT](LICENSE). Hak cipta (c) 2026 Tri Setyo Pamungkas, S.Farm.

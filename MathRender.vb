@@ -274,7 +274,45 @@ Public NotInheritable Class MathLayout
         Return False
     End Function
 
+    Private Function LowerSmall(ByVal text As String, ByVal sz As Single) As MBox
+        Dim small As MBox = Txt(text, 0.62F * sz, 0)
+        Dim b As New MBox()
+        b.Put(small, 0, 0.2F * sz)
+        b.W = small.W + 0.02F * sz
+        b.Asc = 0
+        b.Desc = 0.2F * sz + small.Desc
+        Return b
+    End Function
+
+    Private Function LayHyp(ByVal n As Node, ByVal sz As Single) As MBox
+        Dim hp As Integer = AscW(n.Name(4)) - 48
+        Dim hq As Integer = AscW(n.Name(6)) - 48
+        Dim items As New List(Of MBox)
+        items.Add(Gap(0.12F * sz))
+        items.Add(LowerSmall(hp.ToString(), sz))
+        items.Add(Txt("F", sz, 0))
+        items.Add(LowerSmall(hq.ToString(), sz))
+        items.Add(Gap(0.04F * sz))
+        Dim inner As New List(Of MBox)
+        For i As Integer = 0 To hp - 1
+            If i > 0 Then inner.Add(Txt(", ", sz, 0))
+            inner.Add(Lay(n.Args(i), sz))
+        Next
+        inner.Add(Txt(";", sz, 0))
+        inner.Add(Gap(0.3F * sz))
+        For j As Integer = 0 To hq - 1
+            If j > 0 Then inner.Add(Txt(", ", sz, 0))
+            inner.Add(Lay(n.Args(hp + j), sz))
+        Next
+        inner.Add(Txt(";", sz, 0))
+        inner.Add(Gap(0.3F * sz))
+        inner.Add(Lay(n.Args(hp + hq), sz))
+        items.Add(Paren(Row(inner), sz))
+        Return Row(items)
+    End Function
+
     Private Function LayFn(ByVal n As Node, ByVal sz As Single, ByVal expo As MBox) As MBox
+        If n.Name.StartsWith("$hyp", StringComparison.Ordinal) Then Return LayHyp(n, sz)
         Dim a As Node = n.Args(0)
         Select Case n.Name
             Case "$int"
