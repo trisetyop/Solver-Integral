@@ -22,7 +22,9 @@ End Class
 Public NotInheritable Class StepItem
     Public ReadOnly Level As Integer
     Public ReadOnly Text As String
-    Public Sub New(ByVal lv As Integer, ByVal tx As String)
+    Public ReadOnly IsDetail As Boolean
+    Public Sub New(ByVal lv As Integer, ByVal tx As String, Optional ByVal detail As Boolean = False)
+        IsDetail = detail
         Level = lv
         Text = tx
     End Sub
@@ -62,6 +64,11 @@ Public NotInheritable Class Solver
     ' ------------------------------------------------------------ util
     Private Sub Say(ByVal text As String)
         Steps.Add(New StepItem(lvl, text))
+    End Sub
+
+    ' baris rincian hitungan di bawah sebuah langkah
+    Private Sub Note(ByVal text As String)
+        Steps.Add(New StepItem(lvl, text, True))
     End Sub
 
     Private Sub Rollback(ByVal mark As Integer)
@@ -115,6 +122,7 @@ Public NotInheritable Class Solver
         If Not HasVar(f, v) Then
             Dim res As Node = Ml(f, Sy(v))
             Say("Integran tidak memuat " & Mv(v) & " (konstanta), sehingga " & IntS(f, v) & " = " & Mt(res))
+            Note("Rumus: " & IntS(Sy("k"), v) & " = k" & ChrW(&HB7) & v)
             Return res
         End If
 
@@ -217,6 +225,11 @@ Public NotInheritable Class Solver
     ' ------------------------------------------------------------ linearitas
     Private Function RuleSum(ByVal f As Node, ByVal v As String) As Node
         Say("Integran berupa jumlah suku-suku, gunakan linearitas: integral dari jumlah = jumlah integral tiap suku")
+        Dim pecah As New List(Of String)
+        For Each t As Node In f.Args
+            pecah.Add(IntS(t, v))
+        Next
+        Note(IntS(f, v) & " = " & String.Join(" + ", pecah.ToArray()))
         Dim parts As New List(Of Node)
         Dim i As Integer = 0
         For Each t As Node In f.Args
@@ -238,6 +251,7 @@ Public NotInheritable Class Solver
         Say("Keluarkan faktor konstanta " & Par(k) & ": " & IntS(f, v) & " = " & Par(k) & " " & IntS(g, v))
         Dim r As Node = Integrate(g, v)
         If r Is Nothing Then Return Nothing
+        Say("Kalikan kembali dengan konstanta: " & Par(k) & " " & ChrW(&HB7) & " " & Par(r) & " = " & Mt(Ml(k, r)))
         Return Ml(k, r)
     End Function
 
@@ -277,6 +291,18 @@ Public NotInheritable Class Solver
         End If
         If res Is Nothing Then Return Nothing
         Say(rule & IntS(f, v) & " = " & Mt(res))
+        If f.Kind = NK.Sym AndAlso f.Name = v Then
+            Note("Di sini n = 1, sehingga n + 1 = 2")
+        ElseIf f.Kind = NK.Pow AndAlso f.Args(1).Kind = NK.Num AndAlso f.Args(0).Key = x.Key Then
+            If f.Args(1).Val.N = -1 AndAlso f.Args(1).Val.D = 1 Then
+                Note("Pangkat -1 adalah pengecualian aturan pangkat (penyebutnya akan 0), jadi hasilnya logaritma")
+            Else
+                Dim np As Node = Ad(f.Args(1), Nm(1))
+                Note("Di sini n = " & Mt(f.Args(1)) & ", sehingga n + 1 = " & Mt(np) & ": naikkan pangkat menjadi " & Mt(np) & " lalu bagi dengan " & Mt(np))
+            End If
+        End If
+        Dim cek As Node = Tidy(Deriv(res, v))
+        If cek.Key = f.Key Then Note("Cek: turunan dari " & Mt(res) & " adalah " & Mt(cek))
         Return res
     End Function
 
@@ -394,12 +420,14 @@ Public NotInheritable Class Solver
             Dim k As Integer = (n - 1) \ 2
             Say("Pangkat cos ganjil: sisihkan satu cos, ubah sisanya memakai " & Mf("cos(t)^2") & " = " & Mf("1 - sin(t)^2"))
             f2 = Ml(Pw(sinw, Nm(m)), Pw(Ad(Nm(1), Ng(Pw(sinw, Nm(2)))), Nm(k)), cosw)
+            Note("Satu " & Mt(cosw) & " disisakan sebagai bagian dari diferensial " & Mt(sinw) & "; sisanya " & Mt(Pw(cosw, Nm(2 * k))) & " = " & Mt(Pw(Ad(Nm(1), Ng(Pw(sinw, Nm(2)))), Nm(k))))
             Say("Integran menjadi: " & IntS(f2, v))
             Return Integrate(f2, v)
         ElseIf (m Mod 2) = 1 Then
             Dim k2 As Integer = (m - 1) \ 2
             Say("Pangkat sin ganjil: sisihkan satu sin, ubah sisanya memakai " & Mf("sin(t)^2") & " = " & Mf("1 - cos(t)^2"))
             f2 = Ml(Pw(Ad(Nm(1), Ng(Pw(cosw, Nm(2)))), Nm(k2)), sinw, Pw(cosw, Nm(n)))
+            Note("Satu " & Mt(sinw) & " disisakan sebagai bagian dari diferensial " & Mt(cosw) & "; sisanya " & Mt(Pw(sinw, Nm(2 * k2))) & " = " & Mt(Pw(Ad(Nm(1), Ng(Pw(cosw, Nm(2)))), Nm(k2))))
             Say("Integran menjadi: " & IntS(f2, v))
             Return Integrate(f2, v)
         Else
@@ -408,6 +436,8 @@ Public NotInheritable Class Solver
             Dim sin2 As Node = Ml(Qn(1, 2), Ad(Nm(1), Ng(c2)))
             Dim cos2 As Node = Ml(Qn(1, 2), Ad(Nm(1), c2))
             f2 = Expand(Ml(Pw(sin2, Nm(m \ 2)), Pw(cos2, Nm(n \ 2))))
+            If m > 0 Then Note(Mt(Pw(sinw, Nm(2))) & " = " & Mt(sin2))
+            If n > 0 Then Note(Mt(Pw(cosw, Nm(2))) & " = " & Mt(cos2))
             Say("Setelah dijabarkan: " & IntS(f2, v))
             Return Integrate(f2, v)
         End If
@@ -1076,12 +1106,14 @@ Public NotInheritable Class Solver
         End If
         Say("Gunakan substitusi trigonometri (" & modeTxt & "): " & Mt(uN) & " = " & Mt(xOfT) & ", sehingga " & Mt(sq) & " = " & Mt(root))
         Say("Diferensial: d" & Mv(v) & " = " & Mt(dX) & " d" & Mv(th))
+        Note("Ganti " & Mv(v) & " di integran: " & Mt(g1) & ", lalu kalikan dengan " & Par(dX))
         Say("Integral menjadi: " & IntS(g2, th))
         lvl += 1
         Dim inner As Node = Integrate(g2, th)
         lvl -= 1
         If inner Is Nothing Then Return Nothing
 
+        Say("Hasil dalam " & Mv(th) & ": " & Mt(inner))
         Dim r1 As Node = RewriteTrig(inner, thN)
         Dim r2 As Node = Subst(r1, sinT, sBack)
         Dim r3 As Node = Subst(r2, cosT, cBack)
@@ -1201,7 +1233,14 @@ Public NotInheritable Class Solver
         End If
 
         Say("Substitusi: misalkan " & Mv(w) & " = " & Mt(u))
+        If isLin Then
+            Note("Alasan: " & Mt(u) & " adalah bagian dalam yang linear, turunannya konstanta")
+        Else
+            Note("Alasan: turunan dari " & Mt(u) & " muncul sebagai faktor integran")
+        End If
         Say("Diferensial: d" & Mv(w) & " = " & Par(du) & " d" & Mv(v))
+        Note("Jadi d" & Mv(v) & " = d" & Mv(w) & " / " & Par(du))
+        Note("Integran dibagi turunan u: " & Par(f) & " / " & Par(du) & " = " & Mt(ratio) & ", lalu ganti " & Mt(u) & " dengan " & Mv(w))
         If xs Is Nothing Then
             Say("Integral menjadi: " & IntS(g, w))
         Else
@@ -1214,6 +1253,7 @@ Public NotInheritable Class Solver
         subCount -= 1
         If inner Is Nothing Then Return Nothing
         Dim back As Node = Subst(inner, wn, u)
+        Say("Hasil dalam " & Mv(w) & ": " & IntS(g, w) & " = " & Mt(inner))
         Say("Substitusi balik " & Mv(w) & " = " & Mt(u) & ": " & Mt(back))
         Return back
     End Function
@@ -1270,6 +1310,8 @@ Public NotInheritable Class Solver
 
         Say("Gunakan integral parsial: " & IntS(Sy("u"), "v") & " = " & Mt(Ml(Sy("u"), Sy("v"))) & " - " & IntS(Sy("v"), "u") & "   (pilih " & Mv("u") & " dengan urutan LIATE)")
         Say("Pilih " & Mv("u") & " = " & Mt(u) & "  dan  " & Mt(Sy("dv")) & " = " & Par(dv0) & " d" & Mv(v))
+        Dim jenis() As String = {"", "logaritma", "invers trigonometri", "aljabar (pangkat x)", "trigonometri", "eksponen"}
+        If bestR >= 1 AndAlso bestR <= 5 Then Note("u diambil dari jenis " & jenis(bestR) & " (urutan LIATE: Logaritma, Invers trig, Aljabar, Trigonometri, Eksponen)")
         Say("Maka " & Mt(Sy("du")) & " = " & Par(du) & " d" & Mv(v))
         Say("Cari " & Mv("v") & " = " & IntS(dv0, v))
         lvl += 1
@@ -1280,6 +1322,8 @@ Public NotInheritable Class Solver
         Dim uv As Node = Ml(u, vv)
         Dim vdu As Node = Ml(vv, du)
         Say("Terapkan rumus: " & IntS(f, v) & " = " & Mt(uv) & " - " & IntS(vdu, v))
+        Note("u" & ChrW(&HB7) & "v = " & Par(u) & " " & ChrW(&HB7) & " " & Par(vv) & " = " & Mt(uv))
+        Note("v du = " & Par(vv) & " " & ChrW(&HB7) & " " & Par(du) & " d" & Mv(v) & " = " & Mt(vdu) & " d" & Mv(v))
 
         Dim phNames() As String = {"I", "J", "K", "L", "M"}
         Dim phName As String = phNames(Math.Min(frames.Count, 4))
@@ -1293,7 +1337,9 @@ Public NotInheritable Class Solver
         If inner Is Nothing Then Return Nothing
 
         Dim total As Node = Subt(uv, inner)
+        Say("Gabungkan: " & IntS(f, v) & " = " & Par(uv) & " - " & Bag.Add(ParN(inner)))
         If fr.Used Then
+            Note("Misalkan " & Mv(phName) & " = " & IntS(f, v))
             total = Expand(total)
             Dim r0 As Node = Subst(total, fr.Placeholder, Nm(0))
             Dim r1 As Node = Subst(total, fr.Placeholder, Nm(1))
@@ -1455,6 +1501,23 @@ Public NotInheritable Class Solver
             Dim rr As Poly = Nothing
             Poly.DivMod(pN, qD, qq, rr)
             Say("Derajat pembilang " & ChrW(&H2265) & " derajat penyebut, lakukan pembagian polinom: " & Mt(Dv(pN.ToNode(v), qD.ToNode(v))) & " = " & Mt(qq.ToNode(v)) & " + " & Mt(Dv(rr.ToNode(v), qD.ToNode(v))))
+            Dim sisa(pN.Deg) As Rat
+            For i As Integer = 0 To pN.Deg
+                sisa(i) = pN.Coef(i)
+            Next
+            For i As Integer = pN.Deg - qD.Deg To 0 Step -1
+                Dim c As Rat = sisa(i + qD.Deg) / qD.Coef(qD.Deg)
+                If c.IsZero Then Continue For
+                Dim suku As Node = Ml(NmR(c), Pw(Sy(v), Nm(i)))
+                For j As Integer = 0 To qD.Deg
+                    sisa(i + j) = sisa(i + j) - c * qD.Coef(j)
+                Next
+                Dim sl As New List(Of Node) From {Nm(0)}
+                For j As Integer = 0 To pN.Deg
+                    sl.Add(Ml(NmR(sisa(j)), Pw(Sy(v), Nm(j))))
+                Next
+                Note("Suku hasil bagi " & Mt(suku) & "; kurangi " & Par(suku) & " " & ChrW(&HB7) & " " & Bag.Add(ParN(qD.ToNode(v))) & ", sisa = " & Mt(AdL(sl)))
+            Next
             Say("Integralkan hasil bagi: " & IntS(qq.ToNode(v), v))
             lvl += 1
             Dim iq As Node = Integrate(qq.ToNode(v), v)
@@ -1505,6 +1568,13 @@ Public NotInheritable Class Solver
             facNodes.Add(Pw(quads(j).ToNode(v), Nm(qmult(j))))
         Next
         Say("Faktorkan penyebut: " & Mt(Fx("Q", x)) & " = " & Mt(MlL(facNodes)))
+        For j As Integer = 0 To roots.Count - 1
+            Note(Mv(v) & " = " & Mt(NmR(roots(j))) & " membuat Q = 0 (pengulangan " & mults(j) & " kali), jadi " & Mt(Ad(x, NmR(-roots(j)))) & " adalah faktor")
+        Next
+        For j As Integer = 0 To quads.Count - 1
+            Dim d As Rat = quads(j).Coef(1) * quads(j).Coef(1) - New Rat(4, 1) * quads(j).Coef(2) * quads(j).Coef(0)
+            Note(Mt(quads(j).ToNode(v)) & " punya diskriminan " & d.ToString() & " < 0 atau akarnya tak rasional")
+        Next
 
         ' basis polinom
         Dim basis As New List(Of Poly)
@@ -1551,7 +1621,7 @@ Public NotInheritable Class Solver
         For i As Integer = 0 To n - 1
             unk.Add(Mv(letters(i).ToString()))
         Next
-        Say("Kalikan kedua ruas dengan " & Mt(Fx("Q", x)) & ", lalu samakan koefisien setiap pangkat " & Mv(v) & " sehingga diperoleh sistem persamaan linear untuk " & String.Join(", ", unk.ToArray()))
+        Say("Kalikan kedua ruas dengan " & Mt(Fx("Q", x)) & ", lalu tentukan nilai " & String.Join(", ", unk.ToArray()))
 
         Dim aug(n - 1, n) As Rat
         For i As Integer = 0 To n - 1
@@ -1571,6 +1641,31 @@ Public NotInheritable Class Solver
         For i As Integer = 0 To n - 1
             solTxt.Add(Mv(letters(i).ToString()) & " = " & Mt(NmR(sol(i))))
         Next
+        Dim kanan As New List(Of String)
+        For i As Integer = 0 To n - 1
+            kanan.Add(Mv(letters(i).ToString()) & ChrW(&HB7) & Bag.Add(ParN(basis(i).ToNode(v))))
+        Next
+        Note(Mt(pn.ToNode(v)) & " = " & String.Join(" + ", kanan.ToArray()))
+        ' akar tunggal: substitusi langsung
+        Dim posisi As Integer = 0
+        Dim langsung As Integer = 0
+        For j As Integer = 0 To roots.Count - 1
+            If mults(j) = 1 Then
+                Note("Substitusi " & Mv(v) & " = " & Mt(NmR(roots(j))) & " (suku lain jadi 0): " & pn.EvalAt(roots(j)).ToString() & " = " & Mv(letters(posisi).ToString()) & ChrW(&HB7) & "(" & basis(posisi).EvalAt(roots(j)).ToString() & "), sehingga " & Mv(letters(posisi).ToString()) & " = " & Mt(NmR(sol(posisi))))
+                langsung += 1
+            End If
+            posisi += mults(j)
+        Next
+        If langsung < n Then
+            Note("Samakan koefisien ruas kiri dan kanan:")
+            For p As Integer = n - 1 To 0 Step -1
+                Dim kiri As New List(Of Node) From {Nm(0)}
+                For i As Integer = 0 To n - 1
+                    kiri.Add(Ml(NmR(basis(i).Coef(p)), Sy(letters(i).ToString())))
+                Next
+                Note("Koefisien " & If(p = 0, "konstanta", Mt(Pw(x, Nm(p)))) & ": " & Mt(AdL(kiri)) & " = " & pn.Coef(p).ToString())
+            Next
+        End If
         Say("Penyelesaian sistem: " & String.Join(", ", solTxt.ToArray()))
 
         ' dekomposisi dan integral tiap suku
@@ -1612,6 +1707,11 @@ Public NotInheritable Class Solver
                     piece = Ml(NmR(aCoef), Pw(lnode, Nm(1 - k)), NmR(New Rat(1, 1 - k)))
                 End If
                 Say("Suku " & Mt(term) & ": " & IntS(term, v) & " = " & Mt(piece))
+                If k = 1 Then
+                    Note("Bentuk A/(x - r) berintegral A ln|x - r|")
+                Else
+                    Note("Tulis sebagai pangkat -" & k & " lalu pakai aturan pangkat")
+                End If
                 pieces.Add(piece)
             Next
         Next
@@ -1966,6 +2066,13 @@ Public Module IntegralEngine
             AddLn(rp, bag, LK.Plain, 0, "Masukkan fungsi yang akan diintegralkan, misalnya:  x^2*e^x")
             Return rp
         End If
+        Dim trik As List(Of String) = Kreatif.Ubah(exprText)
+        If trik.Count > 0 Then
+            AddLn(rp, bag, LK.Heading, 0, "TRIK AKAR TAK HINGGA")
+            For Each baris As String In trik
+                AddLn(rp, bag, LK.Plain, 0, baris)
+            Next
+        End If
         Dim v As String = "x"
         Dim fx0 As Node
         Try
@@ -2036,8 +2143,13 @@ Public Module IntegralEngine
         AddLn(rp, bag, LK.Heading, 0, "LANGKAH PENYELESAIAN")
         Dim n As Integer = 0
         For Each st As StepItem In solver.Steps
-            Dim ln As New RLine(LK.Stp, st.Level, bag.Split(st.Text))
-            If st.Level = 0 Then
+            Dim ln As RLine
+            If st.IsDetail Then
+                ln = New RLine(LK.Plain, st.Level + 1, bag.Split(st.Text))
+            Else
+                ln = New RLine(LK.Stp, st.Level, bag.Split(st.Text))
+            End If
+            If Not st.IsDetail AndAlso st.Level = 0 Then
                 n += 1
                 ln.Number = n
             End If
@@ -2076,6 +2188,12 @@ Public Module IntegralEngine
             AddLn(rp, bag, LK.Plain, 0, "Dengan " & bag.Add(fF) & " = " & bag.Add(anti) & ", hitung " & bag.Add(Fx("F", hiN)) & " - " & bag.Add(Fx("F", loN)) & ":")
             AddLn(rp, bag, LK.Plain, 0, bag.Add(Fx("F", hiN)) & " = " & bag.Add(fb))
             AddLn(rp, bag, LK.Plain, 0, bag.Add(Fx("F", loN)) & " = " & bag.Add(fa))
+            Dim kosong As New Dictionary(Of String, Double)
+            Dim nb As Double = EvalNode(fb, kosong)
+            Dim na As Double = EvalNode(fa, kosong)
+            If Not Double.IsNaN(nb) AndAlso Not Double.IsNaN(na) AndAlso Not Double.IsInfinity(nb) AndAlso Not Double.IsInfinity(na) Then
+                AddLn(rp, bag, LK.Plain, 0, "Nilai desimal: " & NumFmt(nb) & " - (" & NumFmt(na) & ") = " & NumFmt(nb - na))
+            End If
             AddLn(rp, bag, LK.Plain, 0, bag.Add(Fx("F", hiN)) & " - " & bag.Add(Fx("F", loN)) & " = " & bag.Add(ex))
 
             Dim empty As New Dictionary(Of String, Double)

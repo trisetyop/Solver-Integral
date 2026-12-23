@@ -248,3 +248,15 @@ Semua hasil dan gambar di bawah ini dihasilkan **langsung oleh mesin `IntegralEn
 | 7 | `sqrt(x^2+1)` | Tak tentu | `x·sqrt(x^2+1)/2 + ln\|x+sqrt(x^2+1)\|/2 + C` | — | Cocok (12 titik) |
 | 8 | `1/(x^2+1)^2` | Tak tentu | `x/(2(x^2+1)) + arctan(x)/2 + C` | — | Cocok (12 titik) |
 | 9 | `e^(-x^2)` | `[0, 1]` | `sqrt(pi)·erf(1)/2` | `0.7468241328` | Cocok |
+
+---
+
+## Solver Aljabar
+
+Klik dua kali `build-aljabar.bat` untuk menghasilkan `SolverAljabar.exe` (`build.bat` tetap untuk Solver Integral).
+
+- Penyederhanaan/penjabaran: `(x+2)^3 - x^3`
+- Persamaan polinom dalam x: `x^2 - 5x + 6 = 0` (pangkat di atas 2 perlu akar rasional)
+- Sistem linear, satu persamaan per baris: `2x + y = 5` dan `x - y = 1`
+
+File tambahan: `Aljabar.vb` (mesin), `MainAljabar.vb` (jendela). Mesin ekspresi dan perender dipakai bersama.

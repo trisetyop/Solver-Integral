@@ -628,6 +628,10 @@ Public Module DocLayout
                             labelBox = lay.Txt(ChrW(&H2022), prose, 4)
                             contentX = x0 + 0.95F * prose
                         End If
+                    ElseIf ln.Kind = LK.Plain AndAlso ln.Level > 0 Then
+                        ' rincian hitungan: menjorok di bawah langkahnya
+                        x0 = margin + (28.0F + (ln.Level - 1) * 26.0F) * zoom
+                        contentX = x0
                     ElseIf ln.Kind = LK.Result Then
                         msz = mathSz * 1.25F
                         psz = prose * 1.1F
